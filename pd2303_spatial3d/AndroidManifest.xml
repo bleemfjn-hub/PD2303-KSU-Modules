@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.pd2303.spatial3d"
+    android:versionCode="106"
+    android:versionName="1.4.2">
+
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34" />
+
+    <application
+        android:label="PD2303 专属增强"
+        android:hasCode="true"
+        android:extractNativeLibs="false">
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="vivo X Fold3 (PD2303) 配套增强：3D 空间壁纸 + 安装器免勾选（3 作用域）" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+    </application>
+</manifest>

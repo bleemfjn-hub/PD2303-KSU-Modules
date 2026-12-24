@@ -1,0 +1,2 @@
+allow system_app uhid_device chr_file { open read write ioctl getattr }
+allow platform_app proc_fas file { open read ioctl getattr }

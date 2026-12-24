@@ -1,0 +1,244 @@
+{
+  "largeApps": [
+    {
+      "name": "王者荣耀",
+      "packageName": "com.tencent.tmgp.sgame"
+    },{
+      "name": "和平精英",
+      "packageName": "com.tencent.tmgp.pubgmhd"
+
+    },{
+      "name": "原神",
+      "packageName": "com.miHoYo.Yuanshen"
+    },{
+      "name": "原神-B站",
+      "packageName": "com.miHoYo.ys.bilibili"
+    },{
+      "name": "星穹铁道",
+      "packageName": "com.miHoYo.hkrpg"
+    },{
+      "name": "星穹铁道-B站",
+      "packageName": "com.miHoYo.hkrpg.bilibili"
+    },{
+      "name": "鸣潮",
+      "packageName": "com.kurogame.mingchao"
+    },{
+      "name": "鸣潮-B站",
+      "packageName": "com.kurogame.mingchao.bilibili"
+    },{
+      "name": "绝区零",
+      "packageName": "com.miHoYo.Nap"
+    },{
+      "name": "三角洲行动",
+      "packageName": "com.tencent.tmgp.dfm"
+    },{
+      "name": "穿越火线",
+      "packageName": "com.tencent.tmgp.cf"
+    },{
+      "name": "金铲铲之战",
+      "packageName": "com.tencent.jkchess"
+    },{
+      "name": "火影忍者",
+      "packageName": "com.tencent.KiHan"
+    },{
+      "name": "永劫无间",
+      "packageName": "com.netease.l22"
+    },{
+      "name": "暗区突围",
+      "packageName": "com.tencent.mf.uam"
+    },{
+      "name": "逆水寒",
+      "packageName": "com.netease.nshm"
+    },{
+      "name": "逆水寒-vivo",
+      "packageName": "com.netease.nshm.vivo"
+    },{
+      "name": "英雄联盟",
+      "packageName": "com.tencent.lolm"
+    },{
+      "name": "光遇",
+      "packageName": "com.netease.sky.aligames"
+    },{
+      "name": "光遇-vivo",
+      "packageName": "com.netease.sky.vivo"
+    },{
+      "name": "光遇-B站",
+      "packageName": "com.netease.sky.bilibili"
+    },{
+      "name": "光遇-应用",
+      "packageName": "com.tencent.tmgp.eyou.eygy"
+    },{
+      "name": "光遇-4399",
+      "packageName": "com.netease.sky.m4399"
+    },{
+      "name": "使命召唤",
+      "packageName": "com.tencent.tmgp.cod"
+    },{
+      "name": "蛋仔派对",
+      "packageName": "com.netease.party"
+    },{
+      "name": "蛋仔派对-应用宝",
+      "packageName": "com.tencent.tmgp.party"
+    },{
+      "name": "蛋仔派对-快手",
+      "packageName": "com.netease.party.kuaishou"
+    },{
+      "name": "蛋仔派对-头条",
+      "packageName": "com.netease.party_toutiao_cps"
+    },{
+      "name": "蛋仔派对-vivo",
+      "packageName": "com.netease.party.vivo"
+    },{
+      "name": "蛋仔派对-4399",
+      "packageName": "com.netease.party.m4399"
+    },{
+      "name": "QQ飞车",
+      "packageName": "com.tencent.tmgp.speedmobile"
+    },{
+      "name": "第五人格",
+      "packageName": "com.netease.dwrg"
+    },{
+      "name": "第五人格-渠道",
+      "packageName": "com.tencent.tmgp.dwrg"
+    },{
+      "name": "第五人格-4399",
+      "packageName": "com.netease.dwrg.m4399"
+    },{
+      "name": "第五人格-vivo",
+      "packageName": "com.netease.dwrg5.vivo"
+    },{
+      "name": "第五人格-B站",
+      "packageName": "com.netease.dwrg.bili"
+    },{
+      "name": "绝地求生",
+      "packageName": "com.tencent.ig"
+    },{
+      "name": "无限暖暖",
+      "packageName": "com.papegames.infinitynikki"
+    },{
+      "name": "Battlegrounds Mobile India",
+      "packageName": "com.pubg.imobile"
+    },{
+      "name": "GarenaFreeFireMAX",
+      "packageName": "com.dts.freefiremax"
+    },{
+      "name": "Mobile Legends: Bang Bang",
+      "packageName": "com.mobile.legends"
+    },{
+      "name": "PUBG MOBILE - Traverse",
+      "packageName": "com.tencent.ig"
+    },{
+      "name": "PUBG MOBILE - Traverse-beta",
+      "packageName": "com.tencent.igce"
+    },{
+      "name": "Free Fire MAX",
+      "packageName": "com.dts.freefiremax"
+    },{
+      "name": "Garena Free Fire- World Series",
+      "packageName": "com.dts.freefireth"
+    },{
+      "name": "Genshin Impact",
+      "packageName": "com.miHoYo.GenshinImpact"
+    },{
+      "name": "Call of Duty®: Mobile - Garena",
+      "packageName": "com.garena.game.codm"
+    },{
+      "name": "Honor of Kings",
+      "packageName": "com.levelinfinite.sgameGlobal"
+    },{
+      "name": "Honkai: Star Rail",
+      "packageName": "com.HoYoverse.hkrpgoversea"
+    },{
+      "name": "王者荣耀-guoji",
+      "packageName": "com.tencent.tmgp.sgame"
+    },{
+      "name": "Garena RoV: Treasure Version!",
+      "packageName": "com.garena.game.kgth"
+    },{
+      "name": "Zenless Zone Zero",
+      "packageName": "com.HoYoverse.Nap"
+    },{
+      "name": "Wuthering Waves",
+      "packageName": "com.kurogame.wutheringwaves.global"
+    },{
+      "name": "异环",
+      "packageName": "com.hottagames.yh.laohu"
+    },{
+      "name": "王者荣耀世界",
+      "packageName": "com.tencent.ngr"
+    },{
+      "name": "燕云十六声",
+      "packageName": "com.netease.yyslscn"
+    },{
+      "name": "崩坏3-企业版",
+      "packageName": "com.miHoYo.enterprise.NGHSoD"
+    },{
+      "name": "崩坏3-vivo",
+      "packageName": "com.miHoYo.bh3.vivo"
+    },{
+      "name": "崩坏3-腾讯",
+      "packageName": "com.tencent.tmgp.bh3"
+    },{
+      "name": "幻塔-vivo",
+      "packageName": "com.games.hotta.vivo"
+    },{
+      "name": "剑网3",
+      "packageName": "com.seasun.jx3"
+    },{
+      "name": "明日之后-vivo",
+      "packageName": "com.netease.mrzh.vivo"
+    },{
+      "name": "我的世界",
+      "packageName": "com.netease.x19"
+    },{
+      "name": "逆战：未来",
+      "packageName": "com.tencent.tmgp.nz"
+    },{
+      "name": "地下城与勇士：起源",
+      "packageName": "com.tencent.tmgp.dnf"
+    },{
+      "name": "明日方舟：终末地",
+      "packageName": "com.hypergryph.endfield"
+    },{
+      "name": "巅峰极速-vivo",
+      "packageName": "com.netease.dfjs.vivo"
+    },{
+      "name": "巅峰极速",
+      "packageName": "com.netease.race"
+    },{
+      "name": "王者荣耀-体验服",
+      "packageName": "com.tencent.tmgp.sgamece"
+    },{
+      "name": "和平精英-体验服",
+      "packageName": "com.tencent.tmgp.projectg"
+    },{
+      "name": "原神-体验服",
+      "packageName": "com.miHoYo.yuanshencb"
+    },{
+      "name": "星穹铁道-体验服",
+      "packageName": "com.miHoYo.hkrpgcb"
+    },{
+      "name": "穿越火线-体验服",
+      "packageName": "com.tencent.tmgp.cfalpha"
+    },{
+      "name": "永劫无间-vivo",
+      "packageName": "com.netease.l22.vivo"
+    },{
+      "name": "暗区突围-体验服",
+      "packageName": "com.tencent.mf.uamty"
+    },{
+      "name": "英雄联盟-体验服",
+      "packageName": "com.tencent.lolmtyf"
+    },{
+      "name": "使命召唤-体验服",
+      "packageName": "com.tencent.tmgp.codty"
+    },{
+      "name": "无畏契约",
+      "packageName": "com.tencent.tmgp.codev"
+    },{
+      "name": "无畏契约-体验服",
+      "packageName": "com.tencent.projectc"
+    }
+  ]
+}
+ 

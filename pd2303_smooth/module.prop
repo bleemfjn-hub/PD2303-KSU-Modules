@@ -1,0 +1,6 @@
+id=pd2303_smooth
+name=X Fold3 流畅与影像专属优化 (PD2303)
+version=v1.1.2
+versionCode=112
+author=bleem (酷安 @skyfjn)
+description=[就绪] vivo X Fold3 (PD2303/SM8550) 专属运行时调优：消除 mem_qos 2秒冻屏 · 均衡/影像/游戏/原厂四档 · 12G/16G自动适配 · 默认0常驻 · 充电感知高温柔化 · 支持WebUI自检与一键还原。

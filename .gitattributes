@@ -1,0 +1,40 @@
+# 统一文本换行：仓库内文本使用 UTF-8 无 BOM + LF
+* text=auto eol=lf
+
+*.sh       text eol=lf
+*.prop     text eol=lf
+*.tpl      text eol=lf
+*.md       text eol=lf
+*.txt      text eol=lf
+*.java     text eol=lf
+*.js       text eol=lf
+*.html     text eol=lf
+*.css      text eol=lf
+*.json     text eol=lf
+*.xml      text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.ps1      text eol=lf
+*.svg      text eol=lf
+*.webmanifest text eol=lf
+
+# Windows 专用脚本保留 CRLF（如后续新增）
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+
+# 二进制文件，禁止换行转换
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.webp     binary
+*.ico      binary
+*.gif      binary
+*.ttf      binary
+*.woff     binary
+*.woff2    binary
+*.jar      binary
+*.apk      binary
+*.so       binary
+*.metadb   binary
+*.dex      binary
+*.class    binary

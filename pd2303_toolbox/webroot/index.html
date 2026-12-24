@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>X Fold3 功能增强与维护工具箱 (PD2303)</title>
+<style>
+:root {
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --sub: #ecedf6;
+  --text: #131526;
+  --muted: #646982;
+  --border: rgba(18, 20, 38, 0.08);
+  --border-strong: rgba(18, 20, 38, 0.14);
+  --accent: #4338ca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(67, 56, 202, 0.10);
+
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.11);
+  --term-bg: #11131e;
+  --term-text: #d5d9ee;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b10;
+    --card: #131520;
+    --sub: #1b1e2e;
+    --text: #eef0fa;
+    --muted: #8890ac;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --accent: #818cf8;
+    --accent-fg: #0d0e1a;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --err: #f87171;
+    --err-soft: rgba(248, 113, 113, 0.15);
+    --term-bg: #0d0f18;
+    --term-text: #c8cee6;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-ic svg { width: 20px; height: 20px; }
+.title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.3px; }
+.sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.demo-chip { display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.demo-chip.show { display: inline-flex; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--sub); color: var(--muted);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.err { background: var(--err-soft); color: var(--err); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; }
+.pill.ok .dot::after, .pill.warn .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: currentColor; opacity: 0.35; animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(0.75); opacity: 0.55; } 75%, 100% { transform: scale(1.9); opacity: 0; } }
+
+.banner {
+  display: none; padding: 10px 13px; border-radius: var(--radius-lg); background: var(--warn-soft); color: var(--warn);
+  font-size: 12px; font-weight: 600; border: 1px solid rgba(217, 119, 6, 0.25);
+}
+.banner.show { display: block; }
+
+.tabs {
+  position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20;
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.tab-btn {
+  border: none; background: transparent; color: var(--muted); font-family: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px; border-radius: 11px; cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), color 0.18s, transform 0.12s;
+}
+.tab-btn:active { transform: scale(0.97); }
+.tab-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+.tab-panel { display: none; flex-direction: column; gap: 10px; }
+.tab-panel.active { display: flex; }
+
+.bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 14px 15px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+}
+.span-2 { grid-column: span 2; }
+.span-4 { grid-column: span 2; }
+
+@media (min-width: 680px) {
+  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .span-2 { grid-column: span 2; }
+  .span-4 { grid-column: span 4; }
+  .row-2 { grid-row: span 2; }
+}
+
+.t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.t-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+
+.ring-wrap { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
+.ring-svg { width: 58px; height: 58px; flex-shrink: 0; transform: rotate(-90deg); }
+.ring-bg { fill: none; stroke: var(--border-strong); stroke-width: 5.5; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 5.5; stroke-linecap: round; transition: stroke-dashoffset 0.4s var(--ease-out); }
+.hero-num { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; line-height: 1.2; }
+
+.mini-val { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; margin: 6px 0; }
+
+.bar-track { height: 5px; border-radius: 999px; background: var(--sub); overflow: hidden; }
+.bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent); transition: width 0.35s var(--ease-out); }
+.bar-fill.ok { background: var(--ok); }
+.bar-fill.warn { background: var(--warn); }
+.bar-fill.err { background: var(--err); }
+
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn.danger { background: var(--err-soft); color: var(--err); border-color: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.sw-list { display: flex; flex-direction: column; margin-top: 6px; }
+.sw-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.sw-item:last-child { border-bottom: none; padding-bottom: 0; }
+.sw-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sw-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.chip { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+
+.toggle {
+  position: relative; width: 46px; height: 26px; flex-shrink: 0;
+  background: var(--sub); border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer;
+  transition: background-color 0.22s, border-color 0.22s;
+}
+.toggle::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); transition: transform 0.3s var(--ease-spring);
+}
+.toggle.on { background: var(--accent); border-color: var(--accent); }
+.toggle.on::after { transform: translateX(20px); }
+
+.tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.tool-btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 10px 8px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center;
+}
+.tool-btn:active { transform: scale(0.96); }
+.tool-btn small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+@media (max-width: 370px) { .tool-grid { grid-template-columns: 1fr; } }
+
+.v-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.v-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--sub); }
+.v-k { font-size: 12.5px; font-weight: 600; word-break: break-all; }
+.v-sub { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+.v-r { text-align: right; flex-shrink: 0; }
+.v-val { font-size: 12.5px; font-weight: 700; }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-top: 2px; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.mut { background: rgba(128, 128, 128, 0.14); color: var(--muted); }
+
+.logbox {
+  margin-top: 8px; background: var(--term-bg); color: var(--term-text); border-radius: var(--radius-md); padding: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.55;
+  max-height: 240px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translate(-50%, 8px); background: var(--text); color: var(--bg);
+  padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.25s var(--ease-spring);
+  z-index: 99; max-width: 90vw; text-align: center;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.foot { text-align: center; font-size: 11px; color: var(--muted); padding: 6px 0 4px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.author-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 11px;
+  cursor: pointer; border: none; font-family: inherit; transition: transform 0.12s;
+}
+.author-link:active { transform: scale(0.95); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/>
+          <rect x="3" y="14" width="7" height="7" rx="2"/><path d="M14 17.5h7M17.5 14v7"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title">X Fold3 功能增强与维护工具箱</div>
+        <div class="sub">
+          <span>PD2303 专属 v1.2.3 · 内置无线电脑模式</span>
+          <span id="demoChip" class="demo-chip">PC 演示模式</span>
+        </div>
+      </div>
+    </div>
+    <div id="statusPill" class="pill ok"><span class="dot"></span><span id="statusText">加载中</span></div>
+  </div>
+
+  <div id="rebootBanner" class="banner">配置表 (vivo_config.ini) 已更新：部分系统特性需执行一次 KernelSU 软重启后完全生效。</div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="health">概览与减负</button>
+    <button class="tab-btn" data-tab="feat">特性与净化</button>
+    <button class="tab-btn" data-tab="clean">空间与清理</button>
+  </div>
+
+  <!-- Tab 1: Bento 概览与减负 -->
+  <div class="tab-panel active" id="panel-health">
+    <div class="bento">
+      <div class="tile span-2 row-2">
+        <div class="t-head">
+          <span>整机存储健康</span>
+          <span id="metaRight" class="t-sub num">开机: -</span>
+        </div>
+        <div class="ring-wrap">
+          <svg class="ring-svg" viewBox="0 0 54 54">
+            <circle class="ring-bg" cx="27" cy="27" r="22"/>
+            <circle id="ringArc" class="ring-fg" cx="27" cy="27" r="22" stroke-dasharray="138.2" stroke-dashoffset="30"/>
+          </svg>
+          <div>
+            <div class="hero-num num" id="mDisk">-</div>
+            <div id="metaLeft" class="t-sub num">守护: 检测中...</div>
+          </div>
+        </div>
+        <div class="bar-track" style="margin-bottom:4px;"><div class="bar-fill" id="bDisk"></div></div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnRefresh">刷新状态</button>
+          <button class="btn danger" id="btnRestore">一键还原原厂</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>vgnss zRAM 泄漏</span></div>
+        <div class="mini-val num" id="mVgnss">-</div>
+        <div class="bar-track"><div class="bar-fill" id="bVgnss"></div></div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>24h Watchdog</span></div>
+        <div class="mini-val num" id="mDbx">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bDbx"></div></div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>同型号异常一键止血</span><span class="t-sub">免重启即时生效</span></div>
+        <div class="tool-grid">
+          <button class="tool-btn" id="btnZombies">停 5s 僵尸服务<small id="sZombies">检测中</small></button>
+          <button class="tool-btn" id="btnVgnss">释放 vgnss<small id="sVgnss">一键清 zRAM</small></button>
+          <button class="tool-btn" id="btnA11y">清理崩溃无障碍<small id="sA11y">保留 GKD</small></button>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>系统底层核验</span><span class="t-sub">只读真值</span></div>
+        <div class="v-list">
+          <div class="v-row">
+            <div><div class="v-k">vivo_config.ini 挂载</div><div class="v-sub">只读 bind-mount</div></div>
+            <div class="v-r"><span class="tag mut" id="tFt">-</span></div>
+          </div>
+          <div class="v-row">
+            <div><div class="v-k">5s 空转 HAL 状态</div><div class="v-sub">capacity_key / modemManager</div></div>
+            <div class="v-r"><span class="tag mut" id="tZom">-</span></div>
+          </div>
+          <div class="v-row">
+            <div><div class="v-k">崩溃无障碍残留</div><div class="v-sub" id="vA11ySub">检测中</div></div>
+            <div class="v-r"><span class="tag mut" id="tA11y">-</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>运行日志</span><button class="btn sm" id="btnLog">刷新日志</button></div>
+        <div class="logbox" id="logBox">点击「刷新日志」加载最新记录...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: 特性与净化 -->
+  <div class="tab-panel" id="panel-feat">
+    <div class="bento">
+      <div class="tile span-2">
+        <div class="t-head"><span>核心功能补全</span><span class="t-sub">纯原生 · 零多余后台</span></div>
+        <div class="sw-list">
+          <div class="sw-item">
+            <div><div class="sw-name">4 窗口同时小窗 <span class="chip">需软重启</span></div><div class="sw-desc">将系统小窗上限 maxWindowNum 由 2 提升至 4</div></div>
+            <div class="toggle" data-key="multi4" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">个性化亮度 <span class="chip">需软重启</span></div><div class="sw-desc">解锁「设置 → 显示与亮度 → 个性化亮度」按应用记忆亮度</div></div>
+            <div class="toggle" data-key="pbr" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">睡眠屏幕 <span class="chip">需软重启</span></div><div class="sw-desc">解锁「悦目护眼 → 睡眠屏幕」极低亮息屏时间</div></div>
+            <div class="toggle" data-key="sleep_screen" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">3D / 空间照片壁纸 <span class="chip">需软重启</span></div><div class="sw-desc">补全配置表空间壁纸节区并自动修复景深标记</div></div>
+            <div class="toggle" data-key="wp3d" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">充电时长预测</div><div class="sw-desc">拔线 60s 零 IPC 休眠，仅充电时每 5s 更新电池页剩余时间</div></div>
+            <div class="toggle" data-key="charge_eta" role="switch" aria-checked="false"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>净化与 OriginOS 7 实验室</span><span class="t-sub">全项可逆</span></div>
+        <div class="sw-list">
+          <div class="sw-item">
+            <div><div class="sw-name">屏蔽系统更新</div><div class="sw-desc">停用 com.bbk.updater（绝不删文件，随时一键恢复）</div></div>
+            <div class="toggle" data-key="block_ota" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">关闭安装检测与商店劫持</div><div class="sw-desc">关闭安装校验弹窗及浏览器强跳 vivo 应用商店</div></div>
+            <div class="toggle" data-key="block_install_scan" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">开机自动停 5s 僵尸服务</div><div class="sw-desc">开机后自动停止空转的 capacity_key 与 modemManager</div></div>
+            <div class="toggle" data-key="stop_zombies" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">无线电脑模式 <span class="chip ok">已内置</span></div><div class="sw-desc">已内置 X Fold6 同源无线电脑模式与虚拟触控板（软重启生效）</div></div>
+            <div class="toggle" data-key="pcmode" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">PC 级应用自由缩放 <span class="chip ok">免重启</span></div><div class="sw-desc">开启系统原生桌面自由窗口与强制应用缩放（办公/多窗口适配）</div></div>
+            <div class="toggle" data-key="pc_freeform" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">空间光影边框流光 <span class="chip warn">实验</span></div><div class="sw-desc">解锁 vivo.software.spacesystem.borderlight（需软重启）</div></div>
+            <div class="toggle" data-key="borderlight" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">蓝牙无损免重采样</div><div class="sw-desc">开启 persist.vivo.audio.feature.bluetooth.noresample.enable</div></div>
+            <div class="toggle" data-key="bt_noresample" role="switch" aria-checked="false"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 空间与清理 -->
+  <div class="tab-panel" id="panel-clean">
+    <div class="bento">
+      <div class="tile span-2">
+        <div class="t-head"><span>极轻护盘安全清理</span><span class="t-sub" id="cleanStat">上次: -</span></div>
+        <div class="sw-list">
+          <div class="sw-item">
+            <div><div class="sw-name">凌晨双屏息屏自动维护</div><div class="sw-desc">02:00~05:59 息屏闲时最多 1 次：安全清缓存 + 释放 &gt;200MB vgnss</div></div>
+            <div class="toggle" data-key="auto_clean" role="switch" aria-checked="false"></div>
+          </div>
+        </div>
+        <div class="v-row" style="margin-top:10px">
+          <div><div class="v-k">硬编码永久保护红线</div><div class="v-sub">绝不触碰 /data/adb、相册、录音、Download 安装包、微信/QQ/Telegram</div></div>
+          <div class="v-r"><span class="tag ok">已保护</span></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnClean">一键立即清理</button>
+          <button class="btn" id="btnScan">空间大户排查</button>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>空间占用 Top 10 侦察兵</span><span class="t-sub">只读查看 · 绝不乱删</span></div>
+        <div class="v-list" id="spaceList">
+          <div class="v-row">
+            <div><div class="v-k">尚未扫描</div><div class="v-sub">点击「空间大户排查」列出 /data/media/0 最大目录与 &gt;300MB 大文件</div></div>
+            <div class="v-r"><span class="tag mut">待命</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot"><span>PD2303 专属定制 · X Fold3</span><button class="author-link" id="btnCoolapk" type="button">bleem · 酷安 @skyfjn ↗</button></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const CTL = "/data/adb/modules/pd2303_toolbox/bin/toolbox_ctl.sh";
+const IS_DEMO = (typeof ksu === "undefined" || typeof ksu.exec !== "function");
+if (IS_DEMO) $("demoChip").classList.add("show");
+
+let demoState = {
+  ok: "1", dpid: "18520", uptime: "4天7时",
+  disk_tot: "222.0", disk_used: "199.0", disk_avail: "23.0", disk_pct: "90",
+  vgnss_swap: "335", vgnss_rss: "3", z_cap: "restarting", z_mod: "restarting", z_bad: "2",
+  dbx_24h: "0", a11y_bad: "io.github.ccch1mneyyy.dsh_app/...PhoneA11yService",
+  ft_mnt: "1", ota_dis: "1", cl_time: "尚未执行", cl_mb: "0",
+  pbr: "1", sleep_screen: "1", wp3d: "1", charge_eta: "1", multi4: "1",
+  pcmode: "1", pc_freeform: "1", borderlight: "0", bt_noresample: "0",
+  block_ota: "1", block_install_scan: "1", stop_zombies: "1", auto_clean: "0"
+};
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+function parseKV(str) {
+  const o = {};
+  String(str || "").trim().split(";;").forEach(seg => {
+    const i = seg.indexOf("=");
+    if (i > 0) o[seg.slice(0, i).trim()] = seg.slice(i + 1).trim();
+  });
+  return o;
+}
+
+let cbSeq = 0;
+function runCtl(args) {
+  if (IS_DEMO) return Promise.resolve(mockCtl(args));
+  const cmd = "/system/bin/sh " + CTL + " " + args;
+  return new Promise(resolve => {
+    const cb = "__pd2303_tb_" + (++cbSeq);
+    let done = false;
+    const finish = out => { if (done) return; done = true; try { delete window[cb]; } catch (e) {} resolve(String(out || "")); };
+    window[cb] = (errno, stdout, stderr) => finish(stdout || stderr || "");
+    try {
+      const r = ksu.exec(cmd, "{}", cb);
+      if (typeof r === "string" && r.length) finish(r);
+    } catch (e) {
+      try { ksu.exec(cmd, cb); } catch (e2) { finish("ok=0;;msg=exec失败"); }
+    }
+    setTimeout(() => finish("ok=0;;msg=执行超时"), 25000);
+  });
+}
+
+function mockCtl(args) {
+  const parts = args.split(" "), act = parts[0];
+  if (act === "status_ui") return Object.entries(demoState).map(([k, v]) => k + "=" + v).join(";;");
+  if (act === "set") {
+    const k = parts[1], v = parts[2]; demoState[k] = v;
+    if (k === "block_ota") demoState.ota_dis = v;
+    const rb = ["pbr","sleep_screen","wp3d","multi4","pcmode","borderlight"].includes(k) ? "1" : "0";
+    return "ok=1;;key=" + k + ";;val=" + v + ";;reboot=" + rb;
+  }
+  if (act === "fix_zombies") { demoState.z_cap = "stopped"; demoState.z_mod = "stopped"; demoState.z_bad = "0"; return "ok=1;;msg=已停止 5 秒空转僵尸服务（演示）"; }
+  if (act === "release_vgnss") { const b = demoState.vgnss_swap; demoState.vgnss_swap = "2"; return "ok=1;;msg=vgnss SwapPss 已从 " + b + "MB 降至 2MB（演示）"; }
+  if (act === "fix_a11y") { demoState.a11y_bad = ""; return "ok=1;;msg=已清理 1 个崩溃无障碍服务（演示）"; }
+  if (act === "clean_now") { demoState.cl_time = "刚刚"; demoState.cl_mb = "312"; return "ok=1;;msg=清理完成，释放约 312 MB（演示）"; }
+  if (act === "scan_space") return "ok=1;;items=dir|42800|/data/media/0/DCIM@@dir|21500|/data/media/0/Android/data/com.tencent.mm@@dir|9800|/data/media/0/Download@@file|1640|/data/media/0/Movies/demo_4k.mp4";
+  if (act === "restore_all") {
+    Object.keys(demoState).forEach(k => { if (["pbr","sleep_screen","wp3d","charge_eta","multi4","pcmode","pc_freeform","borderlight","bt_noresample","block_ota","block_install_scan","stop_zombies","auto_clean"].includes(k)) demoState[k] = "0"; });
+    demoState.ft_mnt = "0"; demoState.ota_dis = "0";
+    return "ok=1;;msg=已一键还原为原厂默认状态（演示）";
+  }
+  if (act === "log_ui") return "ok=1;;log=[23:05:10] daemon: started pid=18520\\n[23:05:11] ftconf: applied (ro bind-mount)\\n[23:05:12] zombies: stopped capacity_key & modemManager";
+  return "ok=1";
+}
+
+function setTag(el, txt, cls) { el.textContent = txt; el.className = "tag " + cls; }
+
+function render(d) {
+  if (d.ok !== "1") { toast(d.msg || "读取状态失败"); return; }
+
+  const pct = parseInt(d.disk_pct || "0", 10), vg = parseInt(d.vgnss_swap || "0", 10);
+  const zbad = parseInt(d.z_bad || "0", 10), dbx = parseInt(d.dbx_24h || "0", 10);
+
+  $("metaLeft").textContent = d.dpid && d.dpid !== "0" ? ("轻守护: PID " + d.dpid + " (拔线零IPC)") : "轻守护: 0 常驻 (0% CPU)";
+  $("metaRight").textContent = "开机: " + (d.uptime || "-");
+
+  const pill = $("statusPill");
+  if (zbad > 0 || vg >= 200 || pct >= 90) { pill.className = "pill warn"; $("statusText").textContent = "有可减负项"; }
+  else { pill.className = "pill ok"; $("statusText").textContent = "健康清爽"; }
+
+  $("mDisk").textContent = pct + "% (剩 " + (d.disk_avail || "-") + "G)";
+  $("ringArc").setAttribute("stroke-dashoffset", (138.2 * (1 - Math.min(1, pct / 100))).toFixed(1));
+  const bd = $("bDisk"); bd.style.width = Math.min(100, pct) + "%";
+  bd.className = "bar-fill " + (pct >= 88 ? "err" : pct >= 80 ? "warn" : "ok");
+
+  $("mVgnss").textContent = vg + " MB";
+  const bv = $("bVgnss"); bv.style.width = Math.min(100, Math.round(vg / 4)) + "%";
+  bv.className = "bar-fill " + (vg >= 200 ? "err" : vg >= 80 ? "warn" : "ok");
+
+  $("mDbx").textContent = dbx + " 次";
+  const bx = $("bDbx"); bx.style.width = dbx > 0 ? "100%" : "18%";
+  bx.className = "bar-fill " + (dbx > 0 ? "err" : "ok");
+
+  $("sZombies").textContent = zbad > 0 ? ("活跃 " + zbad + " 项") : "已安静";
+  $("sVgnss").textContent = vg + " MB Swap";
+  $("sA11y").textContent = d.a11y_bad ? "发现崩溃项" : "已清爽";
+
+  setTag($("tFt"), d.ft_mnt === "1" ? "已只读挂载" : "原厂未挂", d.ft_mnt === "1" ? "ok" : "mut");
+  setTag($("tZom"), zbad > 0 ? ("空转中 (" + zbad + ")") : "已止血", zbad > 0 ? "warn" : "ok");
+  $("vA11ySub").textContent = d.a11y_bad ? d.a11y_bad : "无崩溃无障碍服务";
+  setTag($("tA11y"), d.a11y_bad ? "需清理" : "正常", d.a11y_bad ? "warn" : "ok");
+
+  $("cleanStat").textContent = "上次: " + (d.cl_time || "尚未执行") + (parseInt(d.cl_mb || "0", 10) > 0 ? (" · 释放 " + d.cl_mb + "MB") : "");
+
+  document.querySelectorAll(".toggle[data-key]").forEach(el => {
+    const on = d[el.dataset.key] === "1";
+    el.classList.toggle("on", on); el.setAttribute("aria-checked", on ? "true" : "false");
+  });
+}
+
+async function refresh() { render(parseKV(await runCtl("status_ui"))); }
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + btn.dataset.tab));
+  };
+});
+
+document.querySelectorAll(".toggle[data-key]").forEach(el => {
+  el.onclick = async () => {
+    const k = el.dataset.key, next = el.classList.contains("on") ? "0" : "1";
+    el.classList.toggle("on", next === "1");
+    const r = parseKV(await runCtl("set " + k + " " + next));
+    if (r.ok === "1") {
+      toast((next === "1" ? "已开启 " : "已关闭 ") + k + (r.reboot === "1" ? "（软重启生效）" : ""));
+      if (r.reboot === "1") $("rebootBanner").classList.add("show");
+    } else toast(r.msg || "设置失败");
+    refresh();
+  };
+});
+
+$("btnRefresh").onclick = async () => { await refresh(); toast("状态已刷新"); };
+$("btnZombies").onclick = async () => { const r = parseKV(await runCtl("fix_zombies")); toast(r.msg || "完成"); refresh(); };
+$("btnVgnss").onclick = async () => { toast("正在重启 vgnss..."); const r = parseKV(await runCtl("release_vgnss manual")); toast(r.msg || "完成"); refresh(); };
+$("btnA11y").onclick = async () => { const r = parseKV(await runCtl("fix_a11y")); toast(r.msg || "完成"); refresh(); };
+$("btnClean").onclick = async () => {
+  $("btnClean").disabled = true; toast("正在安全清理...");
+  const r = parseKV(await runCtl("clean_now manual"));
+  $("btnClean").disabled = false; toast(r.msg || "清理完成"); refresh();
+};
+$("btnScan").onclick = async () => {
+  $("btnScan").disabled = true; toast("正在只读扫描空间...");
+  const r = parseKV(await runCtl("scan_space"));
+  $("btnScan").disabled = false;
+  const list = $("spaceList");
+  if (r.ok !== "1" || !r.items) { list.innerHTML = '<div class="v-row"><div><div class="v-k">未发现大目录/大文件</div></div></div>'; return; }
+  const rows = r.items.split("@@").filter(Boolean).map(it => {
+    const [tp, mb, p] = it.split("|"), val = parseInt(mb || "0", 10);
+    const sz = val >= 1024 ? ((val / 1024).toFixed(1) + " GB") : (val + " MB");
+    const tag = tp === "file" ? '<span class="tag warn">大文件</span>' : '<span class="tag mut">目录</span>';
+    return '<div class="v-row"><div><div class="v-k">' + p + '</div><div class="v-sub">' + (tp === "file" ? "单文件 >300MB" : "目录总占用") + '</div></div><div class="v-r"><div class="v-val num">' + sz + '</div>' + tag + '</div></div>';
+  });
+  list.innerHTML = rows.join(""); toast("空间扫描完成（只读）");
+};
+$("btnRestore").onclick = async () => {
+  if (!confirm("确认一键还原 pd2303_toolbox 全部配置为原厂状态？")) return;
+  const r = parseKV(await runCtl("restore_all"));
+  toast(r.msg || "已还原"); $("rebootBanner").classList.add("show"); refresh();
+};
+$("btnLog").onclick = async () => {
+  const r = parseKV(await runCtl("log_ui"));
+  $("logBox").textContent = (r.log || "(暂无日志)").replace(/\\n/g, "\n");
+};
+$("btnCoolapk").onclick = () => {
+  const url = "https://www.coolapk.com/u/18605502";
+  if (IS_DEMO) { window.open(url, "_blank"); return; }
+  toast("正在跳转酷安主页...");
+  try { ksu.exec("am start -a android.intent.action.VIEW -d " + url, "{}", "__pd2303_tb_noop"); } catch (e) {}
+};
+
+refresh();
+</script>
+</body>
+</html>

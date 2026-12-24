@@ -1,0 +1,88 @@
+# -----------------------------------------------------------------------------
+# PD2303-KSU-Modules .gitignore
+# 目标：阻止成品包、日志、备份、本地配置和专有二进制进入源码仓库
+# -----------------------------------------------------------------------------
+
+# 成品包与归档
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+
+# 日志、诊断输出与临时文件
+*.log
+*.csv
+logs/
+run/
+*.tmp
+*.bak
+*.bak-*
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# 构建产物 / IDE / 缓存
+build/
+**/build/
+dist/
+release/
+out/
+.gradle/
+.idea/
+.vscode/
+*.iml
+*.class
+*.dex
+__pycache__/
+*.pyc
+
+# 本地配置、真实订阅与节点凭据
+.env
+.env.*
+*.secret
+*.key
+pd2303_mihomo/profiles/
+**/profiles/
+**/airport.yaml
+**/self.yaml
+**/*.meta
+
+# 厂商专有二进制：默认不随仓库分发
+# 需要本地构建/刷入时，自行放入对应目录即可；这些路径不会被 Git 提交
+pd2303_mihomo/bin/mihomo
+pd2303_toolbox/system/**/*.apk
+pd2303_toolbox/system/**/*.so
+
+# 历史版本 APK（当前自研 LSPosed APK 仍保留在仓库）
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.0.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.1.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.2.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.3.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.3.1.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.4.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.5.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.5.1.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.6.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.6.1.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.6.2.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.6.3.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.0.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.1.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.2.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.3.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.4.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.5.apk
+pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.6.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.0.0.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.1.0.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.2.0.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.3.0.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.4.0.apk
+pd2303_spatial3d/PD2303_Spatial3D_v1.4.1.apk

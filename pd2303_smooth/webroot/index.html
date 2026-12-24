@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>X Fold3 流畅与影像优化 (PD2303)</title>
+<style>
+:root {
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --sub: #ecedf6;
+  --text: #131526;
+  --muted: #646982;
+  --border: rgba(18, 20, 38, 0.08);
+  --border-strong: rgba(18, 20, 38, 0.14);
+  --accent: #4338ca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(67, 56, 202, 0.10);
+
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.11);
+  --term-bg: #11131e;
+  --term-text: #d5d9ee;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b10;
+    --card: #131520;
+    --sub: #1b1e2e;
+    --text: #eef0fa;
+    --muted: #8890ac;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --accent: #818cf8;
+    --accent-fg: #0d0e1a;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --err: #f87171;
+    --err-soft: rgba(248, 113, 113, 0.15);
+    --term-bg: #0d0f18;
+    --term-text: #c8cee6;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-ic svg { width: 20px; height: 20px; }
+.title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.3px; }
+.sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+
+.demo-chip { display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.demo-chip.show { display: inline-flex; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--sub); color: var(--muted);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.err { background: var(--err-soft); color: var(--err); }
+.pill.accent { background: var(--accent-soft); color: var(--accent); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; }
+.pill.ok .dot::after, .pill.accent .dot::after, .pill.warn .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: currentColor; opacity: 0.35; animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(0.75); opacity: 0.55; } 75%, 100% { transform: scale(1.9); opacity: 0; } }
+
+.banner {
+  display: none; padding: 10px 13px; border-radius: var(--radius-lg); background: var(--err-soft); color: var(--err);
+  font-size: 12.5px; font-weight: 600; border: 1px solid rgba(220, 38, 38, 0.25);
+}
+.banner.show { display: block; }
+
+.tabs {
+  position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20;
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.tab-btn {
+  border: none; background: transparent; color: var(--muted); font-family: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px; border-radius: 11px; cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), color 0.18s, transform 0.12s;
+}
+.tab-btn:active { transform: scale(0.97); }
+.tab-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+.tab-panel { display: none; flex-direction: column; gap: 10px; }
+.tab-panel.active { display: flex; }
+
+.bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 14px 15px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+}
+.span-2 { grid-column: span 2; }
+.span-4 { grid-column: span 2; }
+
+@media (min-width: 680px) {
+  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .span-2 { grid-column: span 2; }
+  .span-4 { grid-column: span 4; }
+  .row-2 { grid-row: span 2; }
+}
+
+.t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.t-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+
+.ring-wrap { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+.ring-svg { width: 58px; height: 58px; flex-shrink: 0; transform: rotate(-90deg); }
+.ring-bg { fill: none; stroke: var(--border-strong); stroke-width: 5.5; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 5.5; stroke-linecap: round; transition: stroke-dashoffset 0.4s var(--ease-out); }
+.hero-num { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; line-height: 1.2; }
+
+.mini-val { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; margin: 6px 0; word-break: break-word; }
+.mini-val.ok { color: var(--ok); }
+.mini-val.warn { color: var(--warn); }
+.mini-val.err { color: var(--err); }
+
+.bar-track { height: 5px; border-radius: 999px; background: var(--sub); overflow: hidden; }
+.bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent); transition: width 0.35s var(--ease-out); }
+.bar-fill.ok { background: var(--ok); }
+.bar-fill.warn { background: var(--warn); }
+.bar-fill.err { background: var(--err); }
+
+.sub-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.sub-box { background: var(--sub); border-radius: var(--radius-md); padding: 9px 10px; }
+.sub-lab { font-size: 10.5px; color: var(--muted); }
+.sub-val { font-size: 13px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+
+.seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 10px; }
+@media (min-width: 480px) { .seg.four { grid-template-columns: repeat(4, 1fr); } }
+.seg button {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 6px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  transition: transform 0.12s, background-color 0.18s, border-color 0.18s;
+}
+.seg button:active { transform: scale(0.96); }
+.seg button span { font-size: 10px; font-weight: 400; color: var(--muted); }
+.seg button.active { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.seg button.active span { color: var(--accent-fg); opacity: 0.85; }
+
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn.danger { background: var(--err-soft); color: var(--err); border-color: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+
+.sw-list { display: flex; flex-direction: column; margin-top: 6px; }
+.sw-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.sw-item:last-child { border-bottom: none; padding-bottom: 0; }
+.sw-name { font-weight: 600; font-size: 13px; }
+.sw-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.toggle {
+  position: relative; width: 46px; height: 26px; flex-shrink: 0;
+  background: var(--sub); border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer;
+  transition: background-color 0.22s, border-color 0.22s;
+}
+.toggle::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); transition: transform 0.3s var(--ease-spring);
+}
+.toggle.on { background: var(--accent); border-color: var(--accent); }
+.toggle.on::after { transform: translateX(20px); }
+
+.tool-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.tool-btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 10px 8px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center;
+  transition: transform 0.12s;
+}
+.tool-btn:active { transform: scale(0.96); }
+.tool-btn small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+@media (max-width: 370px) { .tool-grid { grid-template-columns: 1fr; } }
+
+.csv-row {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.csv-info { font-size: 11.5px; color: var(--muted); }
+
+.health-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.health-item {
+  display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: var(--radius-md);
+  background: var(--sub); border: 1px solid var(--border); font-size: 12px; font-weight: 500;
+}
+.health-item.warn { background: var(--warn-soft); border-color: rgba(217,119,6,0.24); }
+.health-item.err { background: var(--err-soft); border-color: rgba(220,38,38,0.26); }
+.h-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--ok); }
+.health-item.warn .h-dot { background: var(--warn); }
+.health-item.err .h-dot { background: var(--err); }
+
+.v-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.v-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--sub); }
+.v-k { font-size: 12.5px; font-weight: 600; }
+.v-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.v-r { text-align: right; flex-shrink: 0; }
+.v-val { font-size: 12.5px; font-weight: 700; }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-top: 2px; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.game { background: var(--accent-soft); color: var(--accent); }
+.tag.mut { background: rgba(128, 128, 128, 0.15); color: var(--muted); }
+
+.logbox {
+  margin-top: 8px; background: var(--term-bg); color: var(--term-text); border-radius: var(--radius-md); padding: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.55;
+  max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translate(-50%, 8px); background: var(--text); color: var(--bg);
+  padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.25s var(--ease-spring);
+  z-index: 99; max-width: 90vw; text-align: center;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.foot { text-align: center; font-size: 11px; color: var(--muted); padding: 6px 0 4px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.author-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 11px;
+  cursor: pointer; border: none; font-family: inherit; transition: transform 0.12s;
+}
+.author-link:active { transform: scale(0.95); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>
+          <path d="M12 3.5v3M19.36 7.75l-2.6 1.5M19.36 16.25l-2.6-1.5M12 20.5v-3M4.64 16.25l2.6-1.5M4.64 7.75l2.6 1.5"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title">X Fold3 流畅与影像优化</div>
+        <div class="sub">
+          <span id="subMeta">PD2303 · SM8550 · v1.1.2</span>
+          <span id="demoChip" class="demo-chip">PC 演示模式</span>
+        </div>
+      </div>
+    </div>
+    <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">读取中...</span></div>
+  </div>
+
+  <div id="conflictBanner" class="banner"></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="ctrl">总览与调优</button>
+    <button class="tab-btn" data-tab="verify">自检与核验</button>
+    <button class="tab-btn" data-tab="logs">运行日志</button>
+  </div>
+
+  <!-- Tab 1: Bento 总览与调优 -->
+  <div class="tab-panel active" id="panel-ctrl">
+    <div class="bento">
+      <div class="tile span-2 row-2">
+        <div class="t-head">
+          <span>核心调度状态</span>
+          <span id="lastApply" class="t-sub num">上次应用: -</span>
+        </div>
+        <div class="ring-wrap">
+          <svg class="ring-svg" viewBox="0 0 54 54">
+            <circle class="ring-bg" cx="27" cy="27" r="22"/>
+            <circle id="ringArc" class="ring-fg" cx="27" cy="27" r="22" stroke-dasharray="138.2" stroke-dashoffset="36"/>
+          </svg>
+          <div>
+            <div id="modeBig" class="hero-num">均衡顺滑</div>
+            <div id="daemonStat" class="t-sub num">守护: 0 常驻 (0% CPU)</div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnApply">立即应用优化</button>
+          <button class="btn danger" id="btnRevert">一键还原原厂</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>电池 / 外壳 / CPU</span></div>
+        <div class="mini-val ok num" id="mTemp">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bTemp"></div></div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>小 / 中 / 大核 MHz</span></div>
+        <div class="mini-val num" id="mFreq">-</div>
+        <div class="bar-track"><div class="bar-fill" id="bFreq"></div></div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>运行档位</span><span class="t-sub">零分区改动 · 即时切换</span></div>
+        <div class="seg four">
+          <button id="mBalanced" data-mode="balanced">均衡顺滑<span>推荐 · 0常驻</span></button>
+          <button id="mCamera" data-mode="camera">影像高响应<span>集中拍照/录像</span></button>
+          <button id="mGame" data-mode="game">游戏性能<span>激进调度 · GPU</span></button>
+          <button id="mStock" data-mode="stock">原厂观察<span>还原并监控</span></button>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>实时性能遥测</span><span class="t-sub">关闭页面即停止刷新</span></div>
+        <div class="sub-metrics">
+          <div class="sub-box"><div class="sub-lab">Load (1m/5m) · cap</div><div class="sub-val num" id="mLoad">-</div></div>
+          <div class="sub-box"><div class="sub-lab">PSI (CPU / 内存 avg10)</div><div class="sub-val num" id="mPsi">-</div></div>
+          <div class="sub-box"><div class="sub-lab">可用内存 / ZRAM</div><div class="sub-val num" id="mMem">-</div></div>
+          <div class="sub-box"><div class="sub-lab">/data 剩余 · 待 Trim</div><div class="sub-val num" id="mData">-</div></div>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>一键维护与诊断导出</span><span class="t-sub">按需触发 · 不偷跑</span></div>
+        <div class="tool-grid">
+          <button class="tool-btn" id="tRegroup">相机/SF 归组<small>HAL重启后秒归位</small></button>
+          <button class="tool-btn" id="tCompact">内存整理<small>合并碎片 · 不杀后台</small></button>
+          <button class="tool-btn" id="tFstrim">安全 fstrim<small>消化 F2FS 积压块</small></button>
+          <button class="tool-btn" id="tDexopt">核心包编译<small>3包 speed-profile</small></button>
+        </div>
+        <div class="csv-row">
+          <div class="csv-info num" id="csvStat">今日诊断采样: 0 行</div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn sm primary" id="btnExport">导出 CSV</button>
+            <button class="btn sm danger" id="btnClearCsv">清空历史</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>分项开关（实时生效）</span><span class="t-sub">OriginOS 弹簧开关</span></div>
+        <div class="sw-list">
+          <div class="sw-item">
+            <div><div class="sw-name">消除 mem_qos 2秒硬冻屏</div><div class="sw-desc">将内核慢路径等待从 2000ms 降至 100ms，治微信/相册打开黑屏</div></div>
+            <div class="toggle" id="swMq" data-key="opt_memqos" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">外科手术级 WALT + 定点 uclamp</div><div class="sw-desc">仅保底 top-app/相机/SF，压低后台封顶，绝不拉爆 174 个系统守护</div></div>
+            <div class="toggle" id="swSc" data-key="opt_sched" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">内存缓存上限 &amp; IO 预读优化</div><div class="sw-desc">按机身内存自适应 swappiness · 预读 128KB · 缓存上限 24</div></div>
+            <div class="toggle" id="swMi" data-key="opt_memio" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">折叠屏高温自动柔化（可选）</div><div class="sw-desc">默认关=0常驻；双温分档（充电 40.5/39°C · 日常 42/40°C · 游戏 44/41.5°C）柔化防停核</div></div>
+            <div class="toggle" id="swTs" data-key="opt_thermal_soft" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="sw-item">
+            <div><div class="sw-name">1 天轻量诊断采集（复盘优化用）</div><div class="sw-desc">息屏完全休眠 · 亮屏每60s记1行温控/内存/掉帧CSV(≤512KB) · 复盘完可关回0常驻</div></div>
+            <div class="toggle" id="swDg" data-key="opt_diag_log" role="switch" aria-checked="false"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: 瓶颈自检与内核核验 -->
+  <div class="tab-panel" id="panel-verify">
+    <div class="tile span-4">
+      <div class="t-head"><span>本机瓶颈自检</span><button class="btn sm" id="btnHealthRef">重新自检</button></div>
+      <div class="health-list" id="healthList">
+        <div class="health-item"><span class="h-dot"></span><span>正在扫描本机存储、温控、归组与模块冲突...</span></div>
+      </div>
+    </div>
+
+    <div class="tile span-4">
+      <div class="t-head"><span>内核真值核验（直读 sysfs / proc）</span><span class="t-sub">实时比对</span></div>
+      <div class="v-list">
+        <div class="v-row">
+          <div><div class="v-k">防 2 秒冻屏 (memqos_wait_time)</div><div class="v-sub">原厂 2000 ms · 内核高优慢路径统计: <b id="vLastMq" class="num">-</b></div></div>
+          <div class="v-r"><div class="v-val num" id="vMq">-</div><div id="tMq" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">前台 / 相机算力保底 (uclamp.min)</div><div class="v-sub">原厂 0% · 前台(TA) / 相机守护(CD) / 快门(CS)</div></div>
+          <div class="v-r"><div class="v-val num" id="vUc">-</div><div id="tUc" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">核心进程定点归组 (SF &amp; Camera HAL)</div><div class="v-sub num" id="vPidSub">SF / qti.camera.provider 实时归组核验</div></div>
+          <div class="v-r"><div class="v-val num" id="vGrp">-</div><div id="tGrp" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">WALT 升/降核迁移门槛</div><div class="v-sub">原厂 down 85 85 / up 95 95</div></div>
+          <div class="v-r"><div class="v-val num" id="vW">-</div><div id="tW" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">游戏调度与 GPU 稳帧 (game 档)</div><div class="v-sub">游戏加速库数 / KGSL idle_timer</div></div>
+          <div class="v-r"><div class="v-val num" id="vGame">-</div><div id="tGame" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">后台算力封顶 (background uclamp.max)</div><div class="v-sub">原厂 max · 低于小核 27.3% 满载线防抢热</div></div>
+          <div class="v-r"><div class="v-val num" id="vBg">-</div><div id="tBg" class="tag mut">-</div></div>
+        </div>
+        <div class="v-row">
+          <div><div class="v-k">内存与 IO 预读</div><div class="v-sub">原厂 swap=100 · 预读=256KB · 水位=48</div></div>
+          <div class="v-r"><div class="v-val num" id="vIo">-</div><div id="tIo" class="tag mut">-</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 运行日志 -->
+  <div class="tab-panel" id="panel-logs">
+    <div class="tile span-4">
+      <div class="t-head">
+        <span>真实执行日志 (run.log · 256KB 自动轮转)</span>
+        <button class="btn sm" id="btnLogRef">刷新日志</button>
+      </div>
+      <div class="logbox" id="logBox">正在读取日志...</div>
+    </div>
+  </div>
+
+  <div class="foot"><span>PD2303 专属定制 · X Fold3</span><button class="author-link" id="btnCoolapk" type="button">bleem · 酷安 @skyfjn ↗</button></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const CTL = "/data/adb/modules/pd2303_smooth/bin/smooth_ctl.sh";
+const $ = id => document.getElementById(id);
+const IS_DEMO = (typeof ksu === "undefined" || !ksu.exec);
+let busy = false;
+let cbSeq = 0;
+
+if (IS_DEMO) $("demoChip").classList.add("show");
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    const target = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + target));
+    if (target === "verify") refreshHealth();
+    if (target === "logs") refreshLog();
+  };
+});
+
+const mockState = {
+  MODE: "balanced", RAM: "16G", CONFLICT: "none", SOFT: "0", LAST: "23:15:10",
+  DPID: "0", DGPID: "0", DGROWS: "0",
+  OPT_MQ: "1", OPT_SC: "1", OPT_MI: "1", OPT_TS: "0", OPT_DG: "0",
+  logs: [
+    "[23:15:08] [smooth_ctl] PD2303 v1.1.2 启动校验通过 (SM8550 / 16G)",
+    "[23:15:09] [smooth_ctl] memqos_wait_time: 2000ms -> 100ms (已生效)",
+    "[23:15:10] [smooth_ctl] WALT down=70 75 / up=82 88 · top-app uclamp.min=10%",
+    "[23:15:10] [smooth_ctl] SF(PID 1342) -> top-app · CameraHAL(PID 1688) -> camera-daemon"
+  ]
+};
+
+function nowStr() {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
+}
+
+function mockExec(cmd) {
+  const args = cmd.replace("sh " + CTL, "").trim();
+  const s = mockState;
+  const jitter = (b, sp) => Math.round(b + (Math.random() - 0.5) * sp);
+  const f1 = (b, sp) => (b + (Math.random() - 0.5) * sp).toFixed(1);
+
+  if (args === "status_ui") {
+    const isStock = s.MODE === "stock", isCam = s.MODE === "camera", isGame = s.MODE === "game";
+    const mq = (!isStock && s.OPT_MQ === "1") ? "100" : "2000";
+    const taMin = (!isStock && s.OPT_SC === "1") ? (isGame ? "20" : isCam ? "18" : "10") : "0";
+    const cd = (!isStock && s.OPT_SC === "1") ? (isCam ? "25" : "15") : "0";
+    const cs = (!isStock && s.OPT_SC === "1") ? (isCam ? "35" : "20") : "0";
+    const wdn = (!isStock && s.OPT_SC === "1") ? (isGame ? "60 65" : isCam ? "65 70" : "70 75") : "85 85";
+    const wup = (!isStock && s.OPT_SC === "1") ? (isGame ? "72 78" : isCam ? "75 82" : "82 88") : "95 95";
+    const bg = (!isStock && s.OPT_SC === "1") ? "20" : "max";
+    const swap = (!isStock && s.OPT_MI === "1") ? "60" : "100";
+    const ra = (!isStock && s.OPT_MI === "1") ? "128" : "256";
+    const mc = (!isStock && s.OPT_MI === "1") ? "24" : "48";
+    const kv = {
+      MODE: s.MODE, RAM: s.RAM, CONFLICT: s.CONFLICT, SOFT: s.SOFT, LAST: s.LAST,
+      DPID: s.OPT_TS === "1" && !isStock ? "4821" : "0",
+      DGPID: s.OPT_DG === "1" ? "4905" : "0",
+      DGROWS: s.OPT_DG === "1" ? "42" : "0",
+      OPT_MQ: s.OPT_MQ, OPT_SC: s.OPT_SC, OPT_MI: s.OPT_MI, OPT_TS: s.OPT_TS, OPT_DG: s.OPT_DG,
+      MQ: mq, LASTMQ: mq === "100" ? "14ms" : "420ms",
+      TA: taMin + "/100", CD: cd, CS: cs,
+      SF: (!isStock && s.OPT_SC === "1" ? "1" : "0") + ":1342",
+      CAM: (!isStock && s.OPT_SC === "1" ? "1" : "0") + ":1688",
+      WDN: wdn, WUP: wup, BG: bg, SWAP: swap, RA: ra, MC: mc,
+      GLIB: isGame ? "8" : "2", GIDLE: isGame ? "120" : "80",
+      P0: String(jitter(1401, 220)), P3: String(jitter(1881, 300)), P7: String(jitter(2419, 420)),
+      TB: f1(33.6, 0.8), TS: f1(35.2, 0.9), TC: f1(43.5, 2.4),
+      LOAD: f1(1.35, 0.4) + "/" + f1(1.18, 0.2), CAP: "100%",
+      PSIC: f1(1.2, 0.8), PSIM: f1(0.4, 0.3),
+      MEM: String(jitter(6480, 160)), ZRAM: String(jitter(2140, 80)),
+      DATA: "186.4G (82%)", UNDISC: "1.2K", END: "ok"
+    };
+    return Object.keys(kv).map(k => k + "=" + kv[k]).join(";;");
+  }
+  if (args === "health_ui") {
+    return "ITEMS=ok|无旧调度模块冲突;;ok|memqos_wait_time=100ms 正常;;ok|SF 与 CameraHAL 归组正常;;ok|/data 存储空间充裕 (82%)||END=ok".replace("||END", ";;END");
+  }
+  if (args === "log_ui") return "LOG=" + s.logs.join("||") + ";;END=ok";
+  const t = nowStr();
+  if (args === "apply") { s.LAST = t; s.logs.push("[" + t + "] [smooth_ctl] 手动触发 apply (" + s.MODE + ") 成功"); return "OK|优化已应用 (" + s.MODE + ")"; }
+  if (args === "revert") { s.MODE = "stock"; s.LAST = t; s.logs.push("[" + t + "] [smooth_ctl] 已一键安全还原全部原厂内核参数"); return "OK|已安全还原原厂参数"; }
+  if (args.startsWith("set mode ")) { s.MODE = args.slice(9).trim(); s.LAST = t; s.logs.push("[" + t + "] [smooth_ctl] 运行档位切换为 " + s.MODE); return "OK|已切换至 " + s.MODE; }
+  if (args.startsWith("set opt_")) {
+    const p = args.split(" ");
+    const map = { opt_memqos: "OPT_MQ", opt_sched: "OPT_SC", opt_memio: "OPT_MI", opt_thermal_soft: "OPT_TS", opt_diag_log: "OPT_DG" };
+    if (map[p[1]]) s[map[p[1]]] = p[2];
+    s.LAST = t; s.logs.push("[" + t + "] [smooth_ctl] 开关 " + p[1] + "=" + p[2] + " 已生效");
+    return "OK|设置已更新 (" + p[1] + "=" + p[2] + ")";
+  }
+  if (args === "regroup") { s.logs.push("[" + t + "] [smooth_ctl] SF(1342) & CameraHAL(1688) 定点归组完成"); return "OK|相机与 SF 已重新归组"; }
+  if (args === "compact") { s.logs.push("[" + t + "] compact ok avail=2840->4120MB (+1280MB) cached=1980->610MB zram=2190->1850MB"); return "OK|内存规整完成 (可用: 2840→4120 MB, +1280MB)"; }
+  if (args === "fstrim") { s.logs.push("[" + t + "] [smooth_ctl] 安全 fstrim /data 完成，回收 142MB"); return "OK|安全 fstrim 完成"; }
+  if (args === "dexopt") { s.logs.push("[" + t + "] [smooth_ctl] 3 个核心包 speed-profile 编译通过"); return "OK|核心包编译完成"; }
+  if (args === "diag_export") return "OK|已导出至 /sdcard/Download/pd2303_smooth_diag.csv";
+  if (args === "diag_clear") { s.DGROWS = "0"; return "OK|历史诊断 CSV 已清空"; }
+  return "OK|已执行";
+}
+
+function execCmd(cmd, timeoutMs = 12000) {
+  if (IS_DEMO) return Promise.resolve(mockExec(cmd));
+  return new Promise(resolve => {
+    try {
+      if (typeof ksu === "undefined" || !ksu.exec) return resolve("");
+      if (ksu.exec.length >= 2) {
+        const cb = "__pd2303_cb_" + (++cbSeq) + "_" + Date.now();
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; delete window[cb]; resolve(""); } }, timeoutMs);
+        window[cb] = (errno, stdout) => {
+          if (done) return;
+          done = true; clearTimeout(timer); delete window[cb];
+          resolve(typeof stdout === "string" ? stdout : "");
+        };
+        const r = ksu.exec(cmd, "{}", cb);
+        if (typeof r === "string" && r.length > 0 && !done) {
+          done = true; clearTimeout(timer); delete window[cb]; resolve(r);
+        }
+        return;
+      }
+      const r = ksu.exec(cmd);
+      if (typeof r === "string") return resolve(r);
+      if (r && typeof r === "object") {
+        if (typeof r.stdout === "string") return resolve(r.stdout);
+        if (typeof r.then === "function") return r.then(x => resolve(typeof x === "string" ? x : (x && x.stdout) || "")).catch(() => resolve(""));
+      }
+      resolve("");
+    } catch (e) { resolve(""); }
+  });
+}
+
+function parseKV(raw) {
+  const m = {};
+  if (!raw) return m;
+  raw.trim().split(";;").forEach(pair => {
+    const idx = pair.indexOf("=");
+    if (idx > 0) m[pair.slice(0, idx)] = pair.slice(idx + 1);
+  });
+  return m;
+}
+
+function setTag(el, cls, txt) { el.className = "tag " + cls; el.textContent = txt; }
+function setBar(el, pct, cls) {
+  el.style.width = Math.max(4, Math.min(100, isNaN(pct) ? 0 : pct)) + "%";
+  el.className = "bar-fill" + (cls ? " " + cls : "");
+}
+
+function renderStatus(d) {
+  if (!d || d.END !== "ok") {
+    $("statusPill").className = "pill warn"; $("statusText").textContent = "等待 KSU 授权"; return;
+  }
+
+  const mode = d.MODE || "balanced";
+  const ram = d.RAM || "12G";
+  const conflict = d.CONFLICT && d.CONFLICT !== "none" ? d.CONFLICT : "";
+  const soft = d.SOFT === "1";
+
+  $("subMeta").textContent = "PD2303 · SM8550 · " + ram + " · v1.1.2";
+
+  const cb = $("conflictBanner");
+  if (conflict) {
+    cb.textContent = "⚠️ 检测到旧模块冲突 (" + conflict + ") 仍在内存运行！本模块已自动退让保护。请先在 KernelSU 禁用并停止旧模块后再点击「立即应用」。";
+    cb.classList.add("show");
+  } else cb.classList.remove("show");
+
+  if (conflict) {
+    $("statusPill").className = "pill err"; $("statusText").textContent = "冲突暂停"; $("modeBig").textContent = "冲突暂停";
+    $("ringArc").setAttribute("stroke-dashoffset", "125");
+  } else if (mode === "stock") {
+    $("statusPill").className = "pill"; $("statusText").textContent = "原厂观察"; $("modeBig").textContent = "原厂观察";
+    $("ringArc").setAttribute("stroke-dashoffset", "105");
+  } else if (soft) {
+    $("statusPill").className = "pill warn"; $("statusText").textContent = "高温柔化中"; $("modeBig").textContent = "高温柔化";
+    $("ringArc").setAttribute("stroke-dashoffset", "62");
+  } else if (mode === "game") {
+    $("statusPill").className = "pill accent"; $("statusText").textContent = "游戏性能"; $("modeBig").textContent = "游戏性能";
+    $("ringArc").setAttribute("stroke-dashoffset", "14");
+  } else if (mode === "camera") {
+    $("statusPill").className = "pill accent"; $("statusText").textContent = "影像高响应"; $("modeBig").textContent = "影像高响应";
+    $("ringArc").setAttribute("stroke-dashoffset", "20");
+  } else {
+    $("statusPill").className = "pill ok"; $("statusText").textContent = "均衡顺滑"; $("modeBig").textContent = "均衡顺滑";
+    $("ringArc").setAttribute("stroke-dashoffset", "34");
+  }
+
+  $("lastApply").textContent = "上次应用: " + (d.LAST || "-");
+  const dParts = [];
+  if (d.DPID && d.DPID !== "0") dParts.push("高温守护:" + d.DPID + (soft ? "(柔化中)" : ""));
+  if (d.DGPID && d.DGPID !== "0") dParts.push("诊断采集:" + d.DGPID + "(" + (d.DGROWS || "0") + "行)");
+  $("daemonStat").textContent = dParts.length ? dParts.join(" · ") : "守护: 0 常驻 (0% CPU)";
+  $("csvStat").textContent = "今日诊断采样: " + (d.DGROWS || "0") + " 行" + (d.DGPID && d.DGPID !== "0" ? " (采集中)" : " (未采集)");
+
+  $("mBalanced").classList.toggle("active", mode === "balanced");
+  $("mCamera").classList.toggle("active", mode === "camera");
+  $("mGame").classList.toggle("active", mode === "game");
+  $("mStock").classList.toggle("active", mode === "stock");
+
+  [["swMq", d.OPT_MQ === "1"], ["swSc", d.OPT_SC === "1"], ["swMi", d.OPT_MI === "1"], ["swTs", d.OPT_TS === "1"], ["swDg", d.OPT_DG === "1"]].forEach(([id, on]) => {
+    const el = $(id); el.classList.toggle("on", on); el.setAttribute("aria-checked", on ? "true" : "false");
+  });
+
+  const mqNum = parseInt(d.MQ, 10);
+  $("vMq").textContent = d.MQ || "-";
+  $("vLastMq").textContent = d.LASTMQ || "-";
+  if (!isNaN(mqNum) && mqNum <= 300) setTag($("tMq"), "ok", "已生效 (↓95%)");
+  else setTag($("tMq"), "mut", "原厂默认");
+
+  const taParts = (d.TA || "-/-").split("/");
+  const taMin = parseFloat(taParts[0]);
+  $("vUc").textContent = (taParts[0] || "-") + "% / " + (d.CD || "-") + "% / " + (d.CS || "-") + "%";
+  if (!isNaN(taMin) && taMin > 0) setTag($("tUc"), "ok", "已生效");
+  else if (soft) setTag($("tUc"), "warn", "高温已柔化");
+  else setTag($("tUc"), "mut", "原厂 0%");
+
+  const sf = (d.SF || "0:-").split(":"), cam = (d.CAM || "0:-").split(":");
+  $("vPidSub").textContent = "SF(PID " + sf[1] + ") · CameraHAL(PID " + cam[1] + ")";
+  $("vGrp").textContent = "SF:" + (sf[0] === "1" ? "top-app" : "fg") + " | Cam:" + (cam[0] === "1" ? "cam-d" : "fg");
+  if (sf[0] === "1" && cam[0] === "1") setTag($("tGrp"), "ok", "全部在位");
+  else if (sf[0] === "1" || cam[0] === "1") setTag($("tGrp"), "warn", "部分归组(点归组)");
+  else setTag($("tGrp"), "mut", "原厂分组");
+
+  $("vW").textContent = (d.WDN || "-") + " / " + (d.WUP || "-");
+  if (d.WUP && d.WUP.indexOf("95") !== 0) setTag($("tW"), mode === "game" ? "game" : "ok", mode === "game" ? "游戏档" : "已优化");
+  else if (soft) setTag($("tW"), "warn", "高温已回调");
+  else setTag($("tW"), "mut", "原厂 85/95");
+
+  const gIdle = parseInt(d.GIDLE, 10), gLib = parseInt(d.GLIB, 10);
+  $("vGame").textContent = (d.GLIB || "-") + " 库 · idle=" + (d.GIDLE || "-") + "ms";
+  if (!isNaN(gIdle) && gIdle >= 110 && !isNaN(gLib) && gLib >= 5) setTag($("tGame"), "game", "游戏加速已开");
+  else if (mode === "game" && soft) setTag($("tGame"), "warn", "高温回调 GPU");
+  else setTag($("tGame"), "mut", "日常原厂态");
+
+  const bgNum = parseFloat(d.BG);
+  $("vBg").textContent = d.BG || "-";
+  if (!isNaN(bgNum) && bgNum <= 25) setTag($("tBg"), "ok", "已封顶");
+  else setTag($("tBg"), "mut", "无封顶");
+
+  $("vIo").textContent = "sw=" + d.SWAP + " ra=" + d.RA + "K c=" + d.MC;
+  if (d.RA === "128" && (d.SWAP === "80" || d.SWAP === "60")) setTag($("tIo"), "ok", "已优化(" + ram + ")");
+  else setTag($("tIo"), "mut", "原厂/部分");
+
+  $("mFreq").textContent = d.P0 + " · " + d.P3 + " · " + d.P7;
+  const p7 = parseInt((d.P7 || "0").split("/")[0], 10) || 0;
+  setBar($("bFreq"), (p7 / 3200) * 100, "");
+
+  $("mTemp").textContent = d.TB + " / " + d.TS + " / " + d.TC;
+  const tsNum = parseFloat(d.TS) || 0;
+  const tempCls = tsNum >= 41 ? "err" : (tsNum >= 38.5 ? "warn" : "ok");
+  $("mTemp").className = "mini-val num " + tempCls;
+  setBar($("bTemp"), ((tsNum - 20) / 28) * 100, tempCls);
+
+  $("mLoad").textContent = d.LOAD + " · cap " + d.CAP;
+  $("mPsi").textContent = d.PSIC + "% / " + d.PSIM + "%";
+  $("mMem").textContent = d.MEM + "MB / " + d.ZRAM + "MB";
+  $("mData").textContent = d.DATA + " · " + d.UNDISC;
+}
+
+function renderHealth(d) {
+  const box = $("healthList");
+  if (!d || d.END !== "ok" || !d.ITEMS) {
+    box.innerHTML = '<div class="health-item"><span class="h-dot"></span><span>暂无法读取自检结果</span></div>';
+    return;
+  }
+  box.innerHTML = "";
+  d.ITEMS.split("||").forEach(raw => {
+    const m = raw.match(/^(ok|warn|err)[:|](.+)$/);
+    if (!m) return;
+    const lvl = m[1], msg = m[2];
+    const div = document.createElement("div");
+    div.className = "health-item " + (lvl === "err" ? "err" : (lvl === "warn" ? "warn" : "ok"));
+    const dot = document.createElement("span"); dot.className = "h-dot";
+    const span = document.createElement("span"); span.textContent = msg;
+    div.appendChild(dot); div.appendChild(span); box.appendChild(div);
+  });
+}
+
+let statusInFlight = false;
+async function refreshStatus() {
+  if (document.hidden || busy || statusInFlight) return;
+  statusInFlight = true;
+  try { renderStatus(parseKV(await execCmd("sh " + CTL + " status_ui"))); }
+  finally { statusInFlight = false; }
+}
+async function refreshHealth() {
+  renderHealth(parseKV(await execCmd("sh " + CTL + " health_ui")));
+}
+async function refreshLog() {
+  const d = parseKV(await execCmd("sh " + CTL + " log_ui"));
+  if (d.LOG) {
+    const box = $("logBox");
+    box.textContent = d.LOG.split("||").join("\n");
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+async function runAction(args, waitMsg, timeoutMs = 15000) {
+  if (busy) return;
+  busy = true;
+  if (waitMsg) toast(waitMsg);
+  const out = await execCmd("sh " + CTL + " " + args, timeoutMs);
+  busy = false;
+  const line = (out || "").trim().split("\n").pop() || "";
+  if (line.startsWith("OK|")) toast("✅ " + line.slice(3));
+  else if (line.startsWith("ERR|")) toast("⚠️ " + line.slice(4));
+  else toast(line || "命令已执行");
+  await refreshStatus();
+  if ($("panel-verify").classList.contains("active")) refreshHealth();
+  if ($("panel-logs").classList.contains("active")) refreshLog();
+}
+
+$("btnApply").onclick = () => runAction("apply", "正在应用优化...");
+$("btnRevert").onclick = () => runAction("revert", "正在安全还原原厂...");
+$("mBalanced").onclick = () => runAction("set mode balanced", "切换至均衡顺滑...");
+$("mCamera").onclick = () => runAction("set mode camera", "切换至影像高响应...");
+$("mGame").onclick = () => runAction("set mode game", "切换至游戏性能...");
+$("mStock").onclick = () => runAction("set mode stock", "切换至原厂观察...");
+
+["swMq", "swSc", "swMi", "swTs", "swDg"].forEach(id => {
+  $(id).onclick = () => {
+    const el = $(id);
+    const next = el.classList.contains("on") ? "0" : "1";
+    runAction("set " + el.dataset.key + " " + next, "正在更新设置...");
+  };
+});
+
+$("tRegroup").onclick = () => runAction("regroup", "正在归组 SF 与相机 HAL...");
+$("tCompact").onclick = () => runAction("compact", "正在合并内存碎片（保留热缓存）...", 30000);
+$("tFstrim").onclick = () => runAction("fstrim", "正在安全执行 fstrim /data...", 60000);
+$("tDexopt").onclick = () => runAction("dexopt", "正在安全门禁校验并编译 3 个核心包...", 120000);
+$("btnHealthRef").onclick = () => { toast("正在重新扫描本机瓶颈..."); refreshHealth(); };
+$("btnExport").onclick = () => runAction("diag_export", "正在导出诊断 CSV...");
+$("btnClearCsv").onclick = () => runAction("diag_clear", "正在清空历史诊断 CSV...");
+$("btnLogRef").onclick = () => refreshLog();
+$("btnCoolapk").onclick = () => {
+  const url = "https://www.coolapk.com/u/18605502";
+  if (IS_DEMO) { window.open(url, "_blank"); return; }
+  toast("正在跳转酷安主页...");
+  execCmd("am start -a android.intent.action.VIEW -d " + url);
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    refreshStatus();
+    if ($("panel-verify").classList.contains("active")) refreshHealth();
+    if ($("panel-logs").classList.contains("active")) refreshLog();
+  }
+});
+
+(async () => {
+  await refreshStatus();
+  setInterval(refreshStatus, 2500);
+})();
+</script>
+</body>
+</html>

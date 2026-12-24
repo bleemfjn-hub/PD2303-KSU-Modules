@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="xposed_scope">
+        <item>com.bbk.theme</item>
+        <item>com.vivo.livewallpaper.box</item>
+        <item>com.android.packageinstaller</item>
+    </string-array>
+</resources>

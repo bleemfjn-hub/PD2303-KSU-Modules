@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>X Fold3 双态智能充电 (PD2303)</title>
+<style>
+:root {
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --sub: #ecedf6;
+  --text: #131526;
+  --muted: #646982;
+  --border: rgba(18, 20, 38, 0.08);
+  --border-strong: rgba(18, 20, 38, 0.14);
+  --accent: #4338ca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(67, 56, 202, 0.10);
+
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.11);
+  --term-bg: #11131e;
+  --term-text: #d5d9ee;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b10;
+    --card: #131520;
+    --sub: #1b1e2e;
+    --text: #eef0fa;
+    --muted: #8890ac;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --accent: #818cf8;
+    --accent-fg: #0d0e1a;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --err: #f87171;
+    --err-soft: rgba(248, 113, 113, 0.15);
+    --term-bg: #0d0f18;
+    --term-text: #c8cee6;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-ic svg { width: 20px; height: 20px; }
+.title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.3px; }
+.sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.demo-chip { display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.demo-chip.show { display: inline-flex; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--sub); color: var(--muted);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.err { background: var(--err-soft); color: var(--err); }
+.pill.accent { background: var(--accent-soft); color: var(--accent); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; }
+.pill.ok .dot::after, .pill.accent .dot::after, .pill.warn .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: currentColor; opacity: 0.35; animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(0.75); opacity: 0.55; } 75%, 100% { transform: scale(1.9); opacity: 0; } }
+
+.banner {
+  display: none; padding: 10px 13px; border-radius: var(--radius-lg); background: var(--err-soft); color: var(--err);
+  font-size: 12.5px; font-weight: 600; border: 1px solid rgba(220, 38, 38, 0.25);
+}
+.banner.show { display: block; }
+
+.tabs {
+  position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20;
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.tab-btn {
+  border: none; background: transparent; color: var(--muted); font-family: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px; border-radius: 11px; cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), color 0.18s, transform 0.12s;
+}
+.tab-btn:active { transform: scale(0.97); }
+.tab-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+.tab-panel { display: none; flex-direction: column; gap: 10px; }
+.tab-panel.active { display: flex; }
+
+.bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 14px 15px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+}
+.span-2 { grid-column: span 2; }
+.span-4 { grid-column: span 2; }
+
+@media (min-width: 680px) {
+  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .span-2 { grid-column: span 2; }
+  .span-4 { grid-column: span 4; }
+  .row-2 { grid-row: span 2; }
+}
+
+.t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.t-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+.proto-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+
+.ring-wrap { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
+.ring-svg { width: 62px; height: 62px; flex-shrink: 0; transform: rotate(-90deg); }
+.ring-bg { fill: none; stroke: var(--border-strong); stroke-width: 5.5; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 5.5; stroke-linecap: round; transition: stroke-dashoffset 0.4s var(--ease-out); }
+.hero-num { font-size: 26px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.15; }
+
+.pwr-sub-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 9px 11px; border-radius: var(--radius-md); background: var(--sub); font-size: 12px;
+}
+
+.t-val { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; margin: 6px 0; }
+.t-val.ok { color: var(--ok); }
+.t-val.warn { color: var(--warn); }
+.t-val.err { color: var(--err); }
+
+.bar-track { height: 5px; border-radius: 999px; background: var(--sub); overflow: hidden; }
+.bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent); transition: width 0.35s var(--ease-out); }
+.bar-fill.ok { background: var(--ok); }
+.bar-fill.warn { background: var(--warn); }
+.bar-fill.err { background: var(--err); }
+
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 9px; }
+.seg.two { grid-template-columns: repeat(2, 1fr); }
+.seg button {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 6px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  transition: transform 0.12s, background-color 0.18s, border-color 0.18s;
+}
+.seg button:active { transform: scale(0.96); }
+.seg button span { font-size: 10px; font-weight: 400; color: var(--muted); }
+.seg button.active { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.seg button.active span { color: var(--accent-fg); opacity: 0.85; }
+
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn.danger { background: var(--err-soft); color: var(--err); border-color: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+
+/* Curve Canvas */
+.curve-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.curve-tip { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.curve-tip b { color: var(--accent); }
+.scope-pills { display: inline-flex; gap: 4px; background: var(--sub); padding: 3px; border-radius: 10px; }
+.scope-pills button {
+  border: none; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; font-weight: 600;
+  padding: 4px 9px; border-radius: 7px; cursor: pointer;
+}
+.scope-pills button.active { background: var(--accent); color: var(--accent-fg); }
+#curveCanvas { width: 100%; height: 148px; display: block; touch-action: none; margin-top: 6px; }
+
+/* Health & Session Summary Additions (v1.1.0) */
+.h-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@media (max-width: 440px) { .h-grid { grid-template-columns: 1fr; } }
+.h-card {
+  background: var(--sub); border-radius: var(--radius-md); padding: 10px 11px;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.h-card .h-k { font-size: 11px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+.h-card .h-v { font-size: 20px; font-weight: 800; letter-spacing: -0.4px; line-height: 1.15; }
+.h-card .h-v.accent { color: var(--accent); }
+.h-card .h-v.ok { color: var(--ok); }
+.h-card .h-v.warn { color: var(--warn); }
+.h-card .h-s { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+
+.h-note {
+  margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md);
+  background: var(--accent-soft); color: var(--text); font-size: 11.5px; line-height: 1.45;
+}
+.consist-bar {
+  margin-top: 8px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--sub);
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px;
+}
+.consist-items { display: flex; flex-wrap: wrap; gap: 10px; color: var(--muted); }
+.consist-items b { color: var(--text); }
+.badge-sm {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.badge-sm.ok { background: var(--ok-soft); color: var(--ok); }
+.badge-sm.warn { background: var(--warn-soft); color: var(--warn); }
+.badge-sm.err { background: var(--err-soft); color: var(--err); }
+.badge-sm.accent { background: var(--accent-soft); color: var(--accent); }
+
+.trend-wrap {
+  margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--sub);
+}
+.trend-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+#healthTrendSvg { width: 100%; height: 64px; display: block; }
+
+.sess-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.sess-sel {
+  flex: 1; min-width: 180px; background: var(--sub); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 7px 10px; font-family: inherit; font-size: 12px; font-weight: 600; outline: none;
+}
+.eff-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+@media (max-width: 560px) { .eff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.eff-cell { background: var(--sub); border-radius: var(--radius-md); padding: 8px 10px; min-width: 0; }
+.eff-cell .ek { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.eff-cell .ev { font-size: 15px; font-weight: 800; margin-top: 2px; line-height: 1.2; }
+.eff-cell .es { font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sum-card {
+  margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--sub);
+  border-left: 3px solid var(--accent); display: flex; flex-direction: column; gap: 6px;
+}
+.sum-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.sum-body { font-size: 12px; line-height: 1.5; color: var(--text); }
+.tag-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.attr-tag {
+  font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border); color: var(--muted);
+}
+.attr-tag.boost { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.attr-tag.cool { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.attr-tag.therm { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+
+.v-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.v-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border-radius: var(--radius-md); background: var(--sub); }
+.v-k { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.v-v { font-size: 12.5px; font-weight: 700; text-align: right; }
+
+.log-box {
+  margin-top: 8px; background: var(--term-bg); color: var(--term-text); border-radius: var(--radius-md); padding: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.55;
+  max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translate(-50%, 8px); background: var(--text); color: var(--bg);
+  padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.25s var(--ease-spring);
+  z-index: 99; max-width: 90vw; text-align: center;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.foot { text-align: center; font-size: 11px; color: var(--muted); padding: 6px 0 4px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.author-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 11px;
+  cursor: pointer; border: none; font-family: inherit; transition: transform 0.12s;
+}
+.author-link:active { transform: scale(0.95); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 2L4.5 13.5h6.5L10 22l9.5-11.5H13L13 2z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title">X Fold3 双态智能充电</div>
+        <div class="sub">
+          <span id="hdrSub">PD2303 专属 v1.1.0 · 仅控 USER_IBAT</span>
+          <span id="demoChip" class="demo-chip">PC 演示模式</span>
+        </div>
+      </div>
+    </div>
+    <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">读取中...</span></div>
+  </div>
+
+  <div id="conflictBanner" class="banner"></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="live">实时与控制</button>
+    <button class="tab-btn" data-tab="verify">曲线与核验</button>
+    <button class="tab-btn" data-tab="logs">运行日志</button>
+  </div>
+
+  <!-- Tab 1: Bento 实时与控制 -->
+  <div class="tab-panel active" id="panel-live">
+    <div class="bento">
+      <div class="tile span-2 row-2">
+        <div class="t-head">
+          <span>电池端功率 · <b id="socTxt" class="num" style="color:var(--accent)">0%</b></span>
+          <span id="protoBadge" class="proto-badge num">-</span>
+        </div>
+        <div class="ring-wrap">
+          <svg class="ring-svg" viewBox="0 0 54 54">
+            <circle class="ring-bg" cx="27" cy="27" r="22"/>
+            <circle id="ringArc" class="ring-fg" cx="27" cy="27" r="22" stroke-dasharray="138.2" stroke-dashoffset="138.2"/>
+          </svg>
+          <div>
+            <div class="hero-num num" id="batW">0.0 W</div>
+            <div class="t-sub num" id="batDetail">0.00V · 总 0.0A (副 0.0A)</div>
+          </div>
+        </div>
+        <div class="pwr-sub-row">
+          <span class="t-sub">USB 输入 <b id="inW" class="num" style="color:var(--text)">0.0 W</b></span>
+          <span id="inDetail" class="t-sub num">0.00V × 0.00A</span>
+        </div>
+        <div class="t-head" style="margin-top:9px;">
+          <span id="daemonStat" class="t-sub num">守护: -</span>
+          <span id="phaseStat" class="t-sub">阶段: -</span>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>外壳 tz_shell_tmax</span><span class="t-sub">&lt;40°C</span></div>
+        <div class="t-val num" id="tShell">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bShell"></div></div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>主 / 副电芯</span><span class="t-sub">47/50°C</span></div>
+        <div class="t-val num" id="tBatt">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bBatt"></div></div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>USB 接口温度</span><span class="t-sub">60°C</span></div>
+        <div class="t-val num" id="tUsb">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bUsb"></div></div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>充电 PMOS 温度</span><span class="t-sub">66°C</span></div>
+        <div class="t-val num" id="tPmos">-</div>
+        <div class="bar-track"><div class="bar-fill ok" id="bPmos"></div></div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head"><span>工作模式</span><span class="t-sub" id="modeMeta">切换即时热生效</span></div>
+        <div class="seg two">
+          <button id="mSmart">智能双态<span>熄屏80W·亮屏防卡</span></button>
+          <button id="mTurbo">全极速满血<span>亮/熄屏均冲刺</span></button>
+          <button id="mCool">仅亮屏防卡<span>熄屏走原厂</span></button>
+          <button id="mStock">原厂直通<span>释放·0常驻</span></button>
+        </div>
+      </div>
+
+      <div class="tile span-2">
+        <div class="t-head">
+          <span>亮屏起始档位（低温时上限）</span>
+          <span id="onS0Txt" class="t-sub num" style="color:var(--accent);font-weight:700;">100%</span>
+        </div>
+        <div class="seg">
+          <button id="s85">温和<span>~20W (85%)</span></button>
+          <button id="s100">均衡<span>~24W (100%)</span></button>
+          <button id="s115">略快<span>~28W (115%)</span></button>
+        </div>
+        <div class="btn-row">
+          <button id="btnStart" class="btn primary">启动 / 刷新守护</button>
+          <button id="btnRevert" class="btn danger">一键恢复原厂</button>
+        </div>
+      </div>
+
+      <!-- 新增：精准双电芯电池健康度与一致性体检 -->
+      <div class="tile span-4" id="healthTile">
+        <div class="t-head">
+          <span>双电芯电池健康度体检 <span id="hCycMeta" class="t-sub num"></span></span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span id="hConsistBadge" class="badge-sm ok">一致性 -</span>
+            <button id="btnHealthRef" class="btn sm">刷新</button>
+          </div>
+        </div>
+        <div class="h-grid">
+          <div class="h-card">
+            <div class="h-k"><span>系统标称健康度</span><span>官方口径</span></div>
+            <div class="h-v accent num" id="hSysSoh">--%</div>
+            <div class="h-s num" id="hSysSub">循环 -- 次 · 截止压 --mV</div>
+          </div>
+          <div class="h-card">
+            <div class="h-k"><span>库仑计实测可用</span><span>真实续航</span></div>
+            <div class="h-v ok num" id="hFgPct">--%</div>
+            <div class="h-s num" id="hFgSub">-- / 5500 mAh (额定 --%)</div>
+          </div>
+          <div class="h-card">
+            <div class="h-k"><span>双电芯 BMS 满充</span><span>化学上限</span></div>
+            <div class="h-v num" id="hBmsFcc">-- mAh</div>
+            <div class="h-s num" id="hBmsSub">主 -- + 副 -- mAh (--%)</div>
+          </div>
+        </div>
+        <div class="h-note" id="hDiffNote">正在核验系统标称、库仑计实测与双电芯 BMS 满充容量...</div>
+        <div class="consist-bar">
+          <div class="consist-items num">
+            <span>压差 <b id="hDv">-</b></span>
+            <span>温差 <b id="hDt">-</b></span>
+            <span>原SOC差 <b id="hDsoc">-</b></span>
+            <span id="hCellDetail">主 - / 副 -</span>
+          </div>
+          <button id="btnHealthSnap" class="btn sm">记录快照</button>
+        </div>
+        <div class="trend-wrap">
+          <div class="trend-head">
+            <span>健康度长期趋势快照 (上限 60 天)</span>
+            <span id="hTrendMeta" class="num">-</span>
+          </div>
+          <svg id="healthTrendSvg" viewBox="0 0 360 64" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: 实时曲线与内核核验 -->
+  <div class="tab-panel" id="panel-verify">
+    <div class="tile span-4">
+      <div class="t-head">
+        <span>充电功率与效率分析 <span id="trCnt" class="t-sub"></span></span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <div class="scope-pills">
+            <button id="scSession" class="active">历史场次</button>
+            <button id="scRecent">近10分钟</button>
+          </div>
+          <button id="cRef" class="btn sm">刷新</button>
+        </div>
+      </div>
+      <div class="sess-bar" id="sessBar">
+        <select id="sessSel" class="sess-sel num"><option value="live">加载历史充电记录中...</option></select>
+      </div>
+      <div class="sum-card" id="sumCard">
+        <div class="sum-top">
+          <span id="sGradeBadge" class="badge-sm accent">等待数据</span>
+          <div id="sTagRow" class="tag-row"></div>
+        </div>
+        <div id="sSummaryTxt" class="sum-body">插电充电或选择上方历史场次后，将自动生成单次充电效率与智能归因总结。</div>
+      </div>
+      <div class="eff-grid num" id="effGrid">
+        <div class="eff-cell"><div class="ek">综合入池效率</div><div class="ev" id="eEff">-</div><div class="es" id="eEffOff">熄屏效率 -</div></div>
+        <div class="eff-cell"><div class="ek">充入电量 / 能量</div><div class="ev" id="eMah">-</div><div class="es" id="eWh">入池 - / 输入 -</div></div>
+        <div class="eff-cell"><div class="ek">均功 / 峰值功率</div><div class="ev" id="ePeak">-</div><div class="es" id="eAvg">均功 - · 熄屏峰 -</div></div>
+        <div class="eff-cell"><div class="ek">温升 / 峰值温度</div><div class="ev" id="eTemp">-</div><div class="es" id="eTempSub">壳峰 - · PMOS -</div></div>
+      </div>
+      <div class="curve-bar">
+        <div id="sumTxt" class="t-sub num">暂无充电曲线记录</div>
+        <div id="curveTip" class="curve-tip num">滑动曲线查任意时刻</div>
+      </div>
+      <canvas id="curveCanvas"></canvas>
+    </div>
+
+    <div class="tile span-4">
+      <div class="t-head"><span>内核投票真值核验</span><span class="t-sub">直读 power_supply / votable</span></div>
+      <div class="v-list">
+        <div class="v-row"><span class="v-k">USER_IBAT 强注状态</span><span class="v-v num" id="vIbat">-</span></div>
+        <div class="v-row"><span class="v-k">DCHG_FCC 生效电流上限</span><span class="v-v num" id="vFcc">-</span></div>
+        <div class="v-row"><span class="v-k">双屏识别状态</span><span class="v-v" id="vScr">-</span></div>
+        <div class="v-row"><span class="v-k">电池状态 / 适配器标称</span><span class="v-v num" id="vAdap">-</span></div>
+        <div class="v-row"><span class="v-k">充电曲线 CSV 采样</span><span class="v-v num" id="vTrace">-</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 运行日志 -->
+  <div class="tab-panel" id="panel-logs">
+    <div class="tile span-4">
+      <div class="t-head">
+        <span>运行日志 (最近 40 条)</span>
+        <button id="btnLogRef" class="btn sm">刷新</button>
+      </div>
+      <div id="logBox" class="log-box">正在加载日志...</div>
+    </div>
+  </div>
+
+  <div class="foot"><span>PD2303 专属定制 · X Fold3</span><button class="author-link" id="btnCoolapk" type="button">bleem · 酷安 @skyfjn ↗</button></div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const CTL = "/data/adb/modules/pd2303_charge/bin/charge_ctl.sh";
+const $ = id => document.getElementById(id);
+const IS_DEMO = (typeof ksu === "undefined" || typeof ksu.exec !== "function");
+let busy = false;
+let toastTimer = null;
+let curveScope = "session";
+let curvePts = [];
+let curveMeta = {};
+let hoverIdx = -1;
+let sessionsList = [];
+let selectedSessId = "";
+
+if (IS_DEMO) $("demoChip").classList.add("show");
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    const target = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + target));
+    if (target === "verify") { refreshSessions(); }
+    if (target === "logs") refreshLog();
+  };
+});
+
+const mockCharge = {
+  MODE: "smart", ONS0: "100", DPID: "5128", ONLINE: "1", FCHG: "1", ADAP: "80", SOC: 58,
+  logs: [
+    "[23:14:10] [charge_ctl] PD2303 双态智能充电守护 v1.0.6 启动 (PID 5128)",
+    "[23:14:12] [charge_ctl] VFCP 80W 适配器接入 · 双屏状态: 亮屏",
+    "[23:14:14] [charge_ctl] screen_on_cool · USER_IBAT=100% (~5400mA) · 外壳 36.2°C"
+  ]
+};
+
+function nowStr() {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
+}
+
+function mockExec(cmd) {
+  const args = cmd.replace("sh " + CTL, "").trim();
+  const s = mockCharge;
+  const f1 = (b, sp) => (b + (Math.random() - 0.5) * sp).toFixed(1);
+
+  if (args === "status_ui") {
+    const isStock = s.MODE === "stock", isTurbo = s.MODE === "turbo";
+    const scale = parseInt(s.ONS0, 10) || 100;
+    const inWNum = isTurbo ? 58.6 : isStock ? 31.4 : (scale === 85 ? 20.6 : (scale === 115 ? 27.8 : 24.2));
+    const inW = (inWNum + (Math.random() - 0.5) * 0.6).toFixed(1);
+    const batW = (parseFloat(inW) * 0.91).toFixed(1);
+    const umv = 9250, uma = Math.round((parseFloat(inW) / (umv / 1000)) * 1000);
+    const bmv = 8420, bma = -Math.round((parseFloat(batW) / (bmv / 1000)) * 1000);
+    const subma = Math.round(bma * 0.46);
+    const kv = {
+      MODE: s.MODE, PHASE: isStock ? "stock" : isTurbo ? "screen_off_boost" : "screen_on_cool",
+      CONFLICT: "none", ONLINE: s.ONLINE, DPID: isStock ? "0" : s.DPID, FCHG: s.FCHG, ADAP: s.ADAP,
+      INW: inW, UMV: String(umv), UMA: String(uma),
+      SOC: String(s.SOC), BATW: batW, BMV: String(bmv), BMA: String(bma), SUBMA: String(subma),
+      TSH: f1(36.3, 0.5), TB: f1(37.2, 0.5), TSUB: f1(38.5, 0.6), TUSB: f1(39.4, 0.8), TPMOS: f1(43.2, 1.0),
+      ONS0: s.ONS0, VA: isStock ? "0" : "1", VV: isTurbo ? "150" : s.ONS0,
+      FCC: isStock ? "8600" : String(Math.round((isTurbo ? 150 : scale) * 54)),
+      SCR: "1", BST: "Charging", TR: "1", TRROWS: "128", END: "ok"
+    };
+    return Object.keys(kv).map(k => k + "=" + kv[k]).join(";;");
+  }
+  if (args === "health_ui") {
+    return "SYS_SOH=83;;LEARN_SOH=83;;CYCLES=1163;;BOARD_CYC=1016;;VFLOAT=4430;;DESIGN_TYP=5500;;DESIGN_RATED=5400;;BMS_FCC=5098;;MAIN_FCC=2305;;SUB_FCC=2793;;BMS_PCT=92.7;;FG_CAP=4762;;FG_CAP_H=4770;;FG_DSOC=77;;FG_PASS=3627;;FG_PCT_T=86.6;;FG_PCT_R=88.2;;MV=4222;;SV=4212;;DV=10;;MT=37.8;;ST=40.6;;DT=2.8;;MSOC=82;;SSOC=81;;DSOC=1;;MI=137;;SI=153;;CONSIST=极佳;;HIST=2026-12-10|1148|84|4810|5120|4430;2026-12-17|1155|83|4785|5108|4430;2026-12-24|1163|83|4762|5098|4430;;END=ok";
+  }
+  if (args === "health_snap") return "OK|已记录电池健康度快照";
+  if (args === "sessions_ui") {
+    return "COUNT=2;;LIST=live|12-24 01:10:00|12-24 01:30:00|20.0|32|58|68.4|91.2|1420|极速优秀|1;12232219_139569|12-23 22:19:32|12-23 22:50:55|31.4|11|63|69.1|92.4|2680|极速优秀|0;;END=ok";
+  }
+  if (args.startsWith("session_detail_ui")) {
+    const pts = [
+      "22:20:10|13|0|68.4|63.9|33.8|30.8|300|screen_off_boost",
+      "22:24:10|23|0|69.1|64.7|39.0|35.9|300|screen_off_boost",
+      "22:30:10|38|1|24.6|22.1|38.5|37.6|100|screen_on_cool",
+      "22:40:10|51|0|46.2|42.8|39.2|39.5|180|screen_off_guardA",
+      "22:50:55|63|0|34.1|31.6|38.1|38.8|300|screen_off_boost"
+    ].join(";");
+    return "ID=12232219_139569;;STIME=12-23 22:19:32;;ETIME=12-23 22:50:55;;DUR=31.4;;SSOC=11;;ESOC=63;;IN_WH=12.45;;BAT_WH=11.50;;CHG_MAH=2680;;EFF_ALL=92.4;;EFF_OFF=93.6;;AVG_IN=46.2;;AVG_BAT=42.7;;PEAK_IN=69.1;;PEAK_OFF=69.1;;PEAK_BAT=64.7;;DT_B=8.7;;DT_SUB=8.4;;DT_SH=7.4;;MAX_TB=39.5;;MAX_TSUB=42.1;;MAX_TSH=39.2;;MAX_TUSB=43.4;;MAX_TPMOS=52.1;;GRADE=极速优秀;;TAGS=熄屏满速 64%,亮屏控温 22%,外壳温控 14%;;SUMMARY=本次 11%→63% 用时 31.4 分钟，入池 2680mAh (11.50Wh)，综合效率 92.4%（熄屏效率 93.6%）；熄屏峰值冲至 69.1W，电荷泵转换高效且温升平稳（外壳峰 39.2°C）。;;PTS=" + pts + ";;END=ok";
+  }
+  if (args.startsWith("curve_ui")) {
+    const pts = [
+      "22:50:10|32|0|68.4|62.2|33.2|34.5|150|screen_off_boost",
+      "22:54:10|41|0|65.1|59.4|35.8|37.0|150|screen_off_boost",
+      "22:58:10|48|1|24.6|22.4|36.5|37.6|100|screen_on_cool",
+      "23:04:10|53|1|24.2|22.0|36.4|37.4|100|screen_on_cool",
+      "23:10:10|58|1|24.1|21.9|36.3|37.2|100|screen_on_cool"
+    ].join(";");
+    return "COUNT=5;;PEAK_OFF=68.4;;PEAK_IN=68.4;;DUR=20;;SSOC=32;;ESOC=58;;PTS=" + pts + ";;END=ok";
+  }
+  if (args === "log_ui") return "LOG=" + s.logs.join("||") + ";;END=ok";
+  const t = nowStr();
+  if (args.startsWith("set mode ")) {
+    s.MODE = args.slice(9).trim(); s.DPID = s.MODE === "stock" ? "0" : "5128";
+    s.logs.push("[" + t + "] [charge_ctl] 模式切换为 " + s.MODE);
+    return "OK|已切换至 " + s.MODE;
+  }
+  if (args.startsWith("set on_scale_0 ")) {
+    s.ONS0 = args.slice(15).trim();
+    s.logs.push("[" + t + "] [charge_ctl] 亮屏起始档位更新为 " + s.ONS0 + "%");
+    return "OK|亮屏起始档位已设为 " + s.ONS0 + "%";
+  }
+  if (args === "start") { if (s.MODE === "stock") s.MODE = "smart"; s.DPID = "5128"; return "OK|守护已启动/刷新"; }
+  if (args === "revert") { s.MODE = "stock"; s.DPID = "0"; return "OK|已恢复原厂充电控制"; }
+  return "OK|已执行";
+}
+
+function execCmd(cmd) {
+  if (IS_DEMO) return Promise.resolve(mockExec(cmd));
+  return new Promise(resolve => {
+    try {
+      if (typeof ksu === "undefined" || typeof ksu.exec !== "function") return resolve("");
+      if (ksu.exec.length >= 2) {
+        const cb = "__ksu_cb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; delete window[cb]; resolve(""); } }, 8000);
+        window[cb] = (errno, stdout) => {
+          if (done) return;
+          done = true; clearTimeout(timer); delete window[cb];
+          resolve(typeof stdout === "string" ? stdout : "");
+        };
+        const r = ksu.exec(cmd, "{}", cb);
+        if (typeof r === "string" && r.length > 0 && !done) {
+          done = true; clearTimeout(timer); delete window[cb]; resolve(r);
+        }
+        return;
+      }
+      const r = ksu.exec(cmd);
+      if (typeof r === "string") return resolve(r);
+      if (r && typeof r === "object") {
+        if (typeof r.stdout === "string") return resolve(r.stdout);
+        if (typeof r.then === "function") return r.then(x => resolve(typeof x === "string" ? x : (x && x.stdout) || "")).catch(() => resolve(""));
+      }
+      resolve("");
+    } catch (e) { resolve(""); }
+  });
+}
+
+function parseKV(raw) {
+  const m = {};
+  if (!raw) return m;
+  raw.trim().split(";;").forEach(pair => {
+    const idx = pair.indexOf("=");
+    if (idx > 0) m[pair.slice(0, idx)] = pair.slice(idx + 1);
+  });
+  return m;
+}
+
+const MODE_LBL = { smart: "智能双态", turbo: "全极速满血", cool: "仅亮屏防卡", stock: "原厂直通" };
+const PHASE_MAP = {
+  idle: "未插线待机", wait_proto: "等待快充握手",
+  screen_on_cool: "亮屏 · 凉爽起始档", screen_on_warm: "亮屏 · 温升一档降流",
+  screen_on_hot: "亮屏 · 温升二档降流", screen_on_cap: "亮屏 · 40°C 保电稳温",
+  on_hard_release: "亮屏 · 高温释放原厂", screen_off_boost: "熄屏 · 满速 80W 冲刺",
+  screen_off_guardA: "熄屏 · 安全警戒 A", screen_off_guardB: "熄屏 · 安全限流 B",
+  screen_off_release: "熄屏 · 硬红线交回原厂", screen_off_stock: "熄屏 · 原厂策略",
+  stock: "原厂直通", conflict: "冲突退让", stopped: "已停止"
+};
+
+function colorTemp(el, barEl, valStr, warnAt, errAt, minT, maxT) {
+  const v = parseFloat(valStr);
+  el.className = "t-val num";
+  if (isNaN(v)) { barEl.style.width = "0%"; return; }
+  let cls = "ok";
+  if (v >= errAt) cls = "err";
+  else if (v >= warnAt) cls = "warn";
+  el.classList.add(cls);
+  barEl.style.width = Math.max(6, Math.min(100, ((v - minT) / (maxT - minT)) * 100)) + "%";
+  barEl.className = "bar-fill " + cls;
+}
+
+function renderStatus(d) {
+  if (!d || d.END !== "ok") {
+    $("statusPill").className = "pill warn"; $("statusText").textContent = "等待 KSU 授权"; return;
+  }
+
+  const mode = d.MODE || "smart", phase = d.PHASE || "idle";
+  const conflict = d.CONFLICT && d.CONFLICT !== "none" ? d.CONFLICT : "";
+  const online = d.ONLINE === "1";
+
+  const cb = $("conflictBanner");
+  if (conflict) {
+    cb.textContent = "⚠️ 检测到旧模块冲突 (" + conflict + ") 仍在运行！已自动退让释放 USER_IBAT，请先禁用旧模块。";
+    cb.classList.add("show");
+  } else cb.classList.remove("show");
+
+  if (conflict) { $("statusPill").className = "pill err"; $("statusText").textContent = "冲突退让"; }
+  else if (mode === "stock") { $("statusPill").className = "pill"; $("statusText").textContent = "原厂直通"; }
+  else if (!online) { $("statusPill").className = "pill"; $("statusText").textContent = "待机监控中"; }
+  else if (phase === "screen_off_boost") { $("statusPill").className = "pill accent"; $("statusText").textContent = "熄屏满速冲刺"; }
+  else if (phase.indexOf("screen_on_") === 0) { $("statusPill").className = "pill ok"; $("statusText").textContent = "亮屏温和防卡"; }
+  else { $("statusPill").className = "pill warn"; $("statusText").textContent = PHASE_MAP[phase] || phase; }
+
+  $("hdrSub").textContent = "v1.1.0 · " + (d.DPID && d.DPID !== "0" ? ("守护 PID " + d.DPID) : "0 常驻") + " · " + (MODE_LBL[mode] || mode);
+  $("daemonStat").textContent = (d.DPID && d.DPID !== "0") ? ("守护 PID: " + d.DPID + " (零fork)") : "守护: 未运行 (0常驻)";
+  $("phaseStat").textContent = "阶段: " + (PHASE_MAP[phase] || phase);
+  $("protoBadge").textContent = online ? (d.FCHG === "1" ? ("VFCP 快充 · " + d.ADAP + "W") : "常规充电") : "未插线";
+
+  $("inW").textContent = (d.INW || "0.0") + " W";
+  const umv = (parseInt(d.UMV || "0", 10) / 1000).toFixed(2), uma = (parseInt(d.UMA || "0", 10) / 1000).toFixed(2);
+  $("inDetail").textContent = umv + "V × " + uma + "A";
+
+  const socNum = Math.max(0, Math.min(100, parseInt(d.SOC || "0", 10) || 0));
+  $("socTxt").textContent = socNum + "%";
+  const batWVal = parseFloat(d.BATW || "0") || 0;
+  $("batW").textContent = (d.BATW || "0.0") + " W";
+  const adapW = parseFloat(d.ADAP || "80") || 80;
+  const pct = online ? Math.min(1, Math.max(0.04, batWVal / Math.max(adapW, 25))) : 0;
+  $("ringArc").setAttribute("stroke-dashoffset", (138.2 * (1 - pct)).toFixed(1));
+
+  const bmv = (parseInt(d.BMV || "0", 10) / 1000).toFixed(3);
+  const bmaNum = parseInt(d.BMA || "0", 10), subNum = parseInt(d.SUBMA || "0", 10);
+  $("batDetail").textContent = bmv + "V · " + (bmaNum < 0 ? "充 " : "放 ") + (Math.abs(bmaNum) / 1000).toFixed(2) + "A (副 " + (Math.abs(subNum) / 1000).toFixed(2) + "A)";
+
+  $("tShell").textContent = (d.TSH || "-") + "°C";
+  colorTemp($("tShell"), $("bShell"), d.TSH, 38.5, 40.5, 22, 44);
+  $("tBatt").textContent = (d.TB || "-") + " / " + (d.TSUB || "-") + "°C";
+  colorTemp($("tBatt"), $("bBatt"), Math.max(parseFloat(d.TB) || 0, (parseFloat(d.TSUB) || 0) - 3), 42.0, 45.5, 22, 50);
+  $("tUsb").textContent = (d.TUSB || "-") + "°C";
+  colorTemp($("tUsb"), $("bUsb"), d.TUSB, 50.0, 58.0, 22, 62);
+  $("tPmos").textContent = (d.TPMOS || "-") + "°C";
+  colorTemp($("tPmos"), $("bPmos"), d.TPMOS, 55.0, 62.0, 22, 68);
+
+  $("mSmart").classList.toggle("active", mode === "smart");
+  $("mTurbo").classList.toggle("active", mode === "turbo");
+  $("mCool").classList.toggle("active", mode === "cool");
+  $("mStock").classList.toggle("active", mode === "stock");
+
+  const fccA = (parseInt(d.FCC || "0", 10) / 1000).toFixed(1);
+  $("modeMeta").textContent = "DCHG_FCC " + fccA + "A · " + (d.VA === "1" ? ("scale " + d.VV + "%") : "原厂投票");
+
+  const s0 = d.ONS0 || "100";
+  $("onS0Txt").textContent = s0 + "% (" + Math.round(parseInt(s0, 10) * 54) + "mA)";
+  $("s85").classList.toggle("active", s0 === "85");
+  $("s100").classList.toggle("active", s0 === "100");
+  $("s115").classList.toggle("active", s0 === "115");
+
+  $("trCnt").textContent = d.TR === "1" ? ("· 已采样 " + (d.TRROWS || "0") + " 条") : "· 采样已关";
+  $("vIbat").textContent = (d.VA === "1" ? ("已介入 · scale=" + d.VV + "% (~" + Math.round(parseInt(d.VV || "0", 10) * 54) + "mA)") : "已释放 (原厂控制)");
+  $("vFcc").textContent = (d.FCC || "-") + " mA";
+  $("vScr").textContent = d.SCR === "1" ? "亮屏 (防卡控温)" : "熄屏 (展开/折叠兼容)";
+  $("vAdap").textContent = (d.BST || "-") + " / " + (d.ADAP || "0") + "W";
+  $("vTrace").textContent = (d.TR === "1" ? "已开启 · 累计 " + (d.TRROWS || "0") + " 条 (仅插电每10s)" : "已关闭");
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+
+function drawCurve() {
+  const cv = $("curveCanvas");
+  if (!cv) return;
+  const cs = getComputedStyle(document.documentElement);
+  const acc = cs.getPropertyValue("--accent").trim() || "#4338ca";
+  const mut = cs.getPropertyValue("--muted").trim() || "#646982";
+  const okc = cs.getPropertyValue("--ok").trim() || "#16a34a";
+  const warnC = cs.getPropertyValue("--warn").trim() || "#d97706";
+  const brd = cs.getPropertyValue("--border").trim() || "rgba(128,128,128,0.12)";
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const cssW = cv.clientWidth || 320, cssH = cv.clientHeight || 148;
+  cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+  const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, cssW, cssH);
+
+  if (!curvePts.length) {
+    ctx.fillStyle = mut; ctx.font = "12px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("插电充一会儿即自动绘制功率曲线", cssW / 2, cssH / 2 + 4);
+    return;
+  }
+
+  const padL = 10, padR = 12, padT = 28, padB = 20, w = cssW - padL - padR, h = cssH - padT - padB, n = curvePts.length;
+  let maxW = 15, peakIdx = 0, minT = 24, maxT = 46;
+  for (let i = 0; i < n; i++) {
+    const p = curvePts[i];
+    if (p.inw > maxW) { maxW = p.inw; peakIdx = i; }
+    if (p.tsh > 0 && p.tsh < minT) minT = p.tsh;
+    if (p.tsh > maxT) maxT = p.tsh;
+  }
+  const ceilW = Math.max(20, Math.ceil((maxW * 1.12) / 5) * 5);
+  minT = Math.floor(minT / 5) * 5; maxT = Math.ceil((maxT + 4) / 5) * 5;
+  if (maxT - minT < 15) maxT = minT + 15;
+
+  const xOf = i => padL + (n === 1 ? w * 0.5 : (i / (n - 1)) * w);
+  const yOfW = v => padT + h - Math.max(0, Math.min(1, v / ceilW)) * h;
+  const yOfT = v => padT + h - Math.max(0, Math.min(1, (v - minT) / (maxT - minT))) * h;
+
+  ctx.save(); ctx.strokeStyle = brd; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+  for (let g = 0; g <= 2; g++) { const y = padT + (h * g / 2); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke(); }
+  ctx.restore();
+
+  ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = warnC; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const x = xOf(i), y = yOfT(curvePts[i].tsh); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+  ctx.stroke(); ctx.restore();
+
+  // 电芯实际入池功率曲线（绿色细实线 + 轻填充）
+  ctx.save();
+  ctx.strokeStyle = okc; ctx.globalAlpha = 0.72; ctx.lineWidth = 1.6; ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const x = xOf(i), y = yOfW(curvePts[i].batw); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+  ctx.stroke();
+  ctx.globalAlpha = 0.08; ctx.fillStyle = okc;
+  ctx.lineTo(xOf(n - 1), padT + h); ctx.lineTo(xOf(0), padT + h); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = 2.4; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const x = xOf(i), y = yOfW(curvePts[i].inw); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+  ctx.stroke(); ctx.restore();
+
+  ctx.fillStyle = mut; ctx.font = "11px sans-serif";
+  ctx.textAlign = "left"; ctx.fillText(ceilW + "W", padL + 2, padT - 10);
+  ctx.textAlign = "right"; ctx.fillText(curveMeta.DUR ? ("-" + Math.max(1, Math.round(parseFloat(curveMeta.DUR))) + "min") : "", padL + w - 2, cssH - 4);
+  ctx.textAlign = "left"; ctx.fillText(curvePts[0].t.slice(0, 5) + " → " + curvePts[n - 1].t.slice(0, 5), padL + 2, cssH - 4);
+
+  const px = xOf(peakIdx), py = yOfW(curvePts[peakIdx].inw), lbl = "峰 " + curvePts[peakIdx].inw.toFixed(1) + "W";
+  ctx.font = "700 11px sans-serif"; const tw = ctx.measureText(lbl).width + 14, th = 20;
+  let bx = Math.min(cssW - 6 - tw, Math.max(padL + 36, px - tw / 2)), by = Math.max(4, py - th - 8);
+  ctx.fillStyle = acc; roundRect(ctx, bx, by, tw, th, 6); ctx.fill();
+  ctx.fillStyle = cs.getPropertyValue("--accent-fg").trim() || "#fff"; ctx.textAlign = "center"; ctx.fillText(lbl, bx + tw / 2, by + 13.5);
+
+  const lx = xOf(n - 1), ly = yOfW(curvePts[n - 1].inw);
+  ctx.beginPath(); ctx.arc(lx, ly, 3.6, 0, Math.PI * 2); ctx.fillStyle = okc; ctx.fill();
+
+  if (hoverIdx >= 0 && hoverIdx < n) {
+    const hx = xOf(hoverIdx), hy = yOfW(curvePts[hoverIdx].inw);
+    ctx.strokeStyle = mut; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + h); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fillStyle = acc; ctx.fill();
+  }
+}
+
+function updateTip(idx) {
+  const tip = $("curveTip");
+  if (!curvePts.length) { tip.textContent = "插电充一会儿即自动生成曲线"; return; }
+  if (idx < 0 || idx >= curvePts.length) { tip.innerHTML = "蓝=输入W · 绿=入池W · 虚=壳温 · <b>滑动查点</b>"; return; }
+  const p = curvePts[idx];
+  const eff = p.inw > 1 ? Math.min(99, Math.round((p.batw / p.inw) * 100)) + "%" : "-";
+  tip.innerHTML = "<b>" + p.t + "</b> · " + p.soc + "% · " + (p.scr === 0 ? "熄" : "亮") + " · <b>" + p.inw.toFixed(1) + "W</b>→" + p.batw.toFixed(1) + "W(" + eff + ") · 壳" + p.tsh.toFixed(1) + "°";
+}
+
+function renderHealth(d) {
+  if (!d || d.END !== "ok") return;
+  const sysSoh = parseInt(d.SYS_SOH || "0", 10) || 0;
+  const cyc = d.CYCLES || "-";
+  const vf = parseInt(d.VFLOAT || "0", 10) || 0;
+  $("hCycMeta").textContent = "· 循环 " + cyc + " 次";
+  $("hSysSoh").textContent = sysSoh > 0 ? (sysSoh + "%") : "--%";
+  $("hSysSub").textContent = "循环 " + cyc + " 次 · 截止压 " + (vf > 0 ? vf + "mV" : "-");
+
+  const fgCap = parseInt(d.FG_CAP || "0", 10) || 0;
+  $("hFgPct").textContent = fgCap > 0 ? ((d.FG_PCT_T || "0.0") + "%") : "--%";
+  $("hFgSub").textContent = (fgCap > 0 ? fgCap : "--") + " / " + (d.DESIGN_TYP || "5500") + "mAh (额定 " + (d.FG_PCT_R || "-") + "%)";
+
+  const bmsFcc = parseInt(d.BMS_FCC || "0", 10) || 0;
+  $("hBmsFcc").textContent = bmsFcc > 0 ? (bmsFcc + " mAh") : "-- mAh";
+  $("hBmsSub").textContent = "主 " + (d.MAIN_FCC || "-") + " + 副 " + (d.SUB_FCC || "-") + "mAh (" + (d.BMS_PCT || "-") + "%)";
+
+  const dropMv = vf > 0 ? Math.max(0, 4510 - vf) : 0;
+  const fgNote = fgCap > 0
+    ? ("库仑计实测 " + fgCap + "mAh（最近深度放电 Δ" + (d.FG_DSOC || "-") + "% 实放 " + (d.FG_PASS || "-") + "mAh）最贴近真实续航")
+    : "库仑计尚未完成本轮深度放电校准（待累积一次较大幅度放电后自动显示）";
+  $("hDiffNote").textContent = "口径说明：系统标称 " + sysSoh + "% 叠加了循环老化模型与 " + dropMv + "mV 阶梯降压保护（截止压 " + vf + "mV）故偏保守；" + fgNote + "；BMS " + bmsFcc + "mAh 为双电芯化学满充上限。";
+
+  const cs = d.CONSIST || "正常";
+  const cb = $("hConsistBadge");
+  cb.textContent = "双电芯一致性: " + cs;
+  cb.className = "badge-sm " + (cs === "极佳" ? "ok" : cs === "正常" ? "accent" : "warn");
+  $("hDv").textContent = (d.DV || "0") + "mV";
+  $("hDt").textContent = (d.DT || "0.0") + "°C";
+  $("hDsoc").textContent = (d.DSOC || "0") + "%";
+  $("hCellDetail").textContent = "主 " + (d.MV || "-") + "mV/" + (d.MT || "-") + "° · 副 " + (d.SV || "-") + "mV/" + (d.ST || "-") + "°";
+
+  drawHealthTrend(d.HIST || "");
+}
+
+function drawHealthTrend(histRaw) {
+  const svg = $("healthTrendSvg");
+  if (!svg) return;
+  const pts = histRaw.split(";").filter(Boolean).map(r => {
+    const a = r.split("|");
+    return { dt: a[0] || "", cyc: a[1] || "0", sys: parseFloat(a[2] || "0"), fg: parseFloat(a[3] || "0"), bms: parseFloat(a[4] || "0") };
+  });
+  if (!pts.length) {
+    $("hTrendMeta").textContent = "暂无快照";
+    svg.innerHTML = '<text x="180" y="36" text-anchor="middle" fill="var(--muted)" font-size="11">暂无趋势快照，点击「记录快照」建立基线</text>';
+    return;
+  }
+  const first = pts[0], last = pts[pts.length - 1];
+  $("hTrendMeta").textContent = pts.length + " 天记录 · " + first.dt.slice(5) + " → " + last.dt.slice(5);
+  const W = 360, H = 64, pL = 12, pR = 12, pT = 14, pB = 16;
+  const fgPcts = pts.map(p => p.fg > 0 ? (p.fg / 55.0) : p.sys);
+  let allV = pts.map(p => p.sys).concat(fgPcts).filter(v => v > 0);
+  if (!allV.length) allV = [80, 100];
+  const minV = Math.max(50, Math.floor(Math.min.apply(null, allV) - 3));
+  const maxV = Math.min(100, Math.ceil(Math.max.apply(null, allV) + 3));
+  const span = Math.max(4, maxV - minV);
+  const xAt = i => pts.length === 1 ? W / 2 : pL + (i / (pts.length - 1)) * (W - pL - pR);
+  const yAt = v => pT + (H - pT - pB) * (1 - (v - minV) / span);
+
+  let html = '<line x1="12" y1="14" x2="348" y2="14" stroke="var(--border)" stroke-dasharray="3 3"/>' +
+             '<line x1="12" y1="48" x2="348" y2="48" stroke="var(--border)" stroke-dasharray="3 3"/>';
+  if (pts.length >= 2) {
+    const dSys = pts.map((p, i) => (i ? "L" : "M") + xAt(i).toFixed(1) + " " + yAt(p.sys).toFixed(1)).join(" ");
+    const dFg  = fgPcts.map((v, i) => (i ? "L" : "M") + xAt(i).toFixed(1) + " " + yAt(v).toFixed(1)).join(" ");
+    html += '<path d="' + dFg + '" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round"/>';
+    html += '<path d="' + dSys + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round"/>';
+  }
+  const lx = xAt(pts.length - 1);
+  html += '<circle cx="' + lx.toFixed(1) + '" cy="' + yAt(fgPcts[pts.length - 1]).toFixed(1) + '" r="3.5" fill="var(--ok)"/>';
+  html += '<circle cx="' + lx.toFixed(1) + '" cy="' + yAt(last.sys).toFixed(1) + '" r="3.5" fill="var(--accent)"/>';
+  html += '<text x="12" y="11" fill="var(--muted)" font-size="9.5">绿实=实测可用(' + fgPcts[pts.length - 1].toFixed(1) + '%) · 蓝虚=系统标称(' + last.sys + '%)</text>';
+  html += '<text x="12" y="61" fill="var(--muted)" font-size="9">' + first.dt + ' (' + first.cyc + '次)</text>';
+  if (pts.length > 1) html += '<text x="348" y="61" text-anchor="end" fill="var(--muted)" font-size="9">' + last.dt + ' (' + last.cyc + '次)</text>';
+  svg.innerHTML = html;
+}
+
+function renderSessionDetail(d) {
+  if (!d || d.END !== "ok" || !d.ID || d.ID === "none") {
+    curvePts = []; curveMeta = {};
+    $("sGradeBadge").textContent = "暂无记录"; $("sGradeBadge").className = "badge-sm";
+    $("sTagRow").innerHTML = "";
+    $("sSummaryTxt").textContent = "插电充一会儿后，将自动记录功率曲线、转换效率与智能归因总结。";
+    $("eEff").textContent = "-"; $("eEffOff").textContent = "熄屏效率 -";
+    $("eMah").textContent = "-"; $("eWh").textContent = "入池 - / 输入 -";
+    $("ePeak").textContent = "-"; $("eAvg").textContent = "均功 - · 熄屏峰 -";
+    $("eTemp").textContent = "-"; $("eTempSub").textContent = "壳峰 - · PMOS -";
+    $("sumTxt").textContent = "暂无充电曲线记录";
+    drawCurve(); updateTip(-1);
+    return;
+  }
+  const g = d.GRADE || "均衡高效";
+  const gb = $("sGradeBadge");
+  gb.textContent = g;
+  gb.className = "badge-sm " + (g === "极速优秀" ? "accent" : (g === "均衡高效" || g === "亮屏温和") ? "ok" : "warn");
+
+  const tags = (d.TAGS || "").split(",").filter(Boolean);
+  $("sTagRow").innerHTML = tags.map(t => {
+    const cls = t.indexOf("满速") >= 0 ? "boost" : t.indexOf("温控") >= 0 ? "therm" : t.indexOf("亮屏") >= 0 ? "cool" : "";
+    return '<span class="attr-tag ' + cls + '">' + t + '</span>';
+  }).join("");
+  $("sSummaryTxt").textContent = d.SUMMARY || "-";
+
+  const effAll = parseFloat(d.EFF_ALL || "0"), effOff = parseFloat(d.EFF_OFF || "0");
+  $("eEff").textContent = effAll > 0 ? (effAll.toFixed(1) + "%") : "-";
+  $("eEffOff").textContent = effOff > 0 ? ("纯熄屏效率 " + effOff.toFixed(1) + "%") : "未含熄屏段";
+  $("eMah").textContent = (d.CHG_MAH || "0") + " mAh";
+  $("eWh").textContent = "入 " + (d.BAT_WH || "0") + "Wh / 输 " + (d.IN_WH || "0") + "Wh";
+  $("ePeak").textContent = (d.PEAK_IN || "0") + " W";
+  $("eAvg").textContent = "均 " + (d.AVG_IN || "0") + "W · 熄峰 " + (d.PEAK_OFF || "0") + "W";
+  const dtb = parseFloat(d.DT_B || "0");
+  $("eTemp").textContent = (dtb >= 0 ? "+" : "") + dtb.toFixed(1) + "°C";
+  $("eTempSub").textContent = "壳峰 " + (d.MAX_TSH || "-") + "° · PMOS " + (d.MAX_TPMOS || "-") + "°";
+
+  curveMeta = d;
+  const dur = Math.max(1, Math.round(parseFloat(d.DUR || "0")));
+  $("sumTxt").innerHTML = (d.STIME || "").slice(0, 11) + " · <b>" + (d.SSOC || "0") + "%→" + (d.ESOC || "0") + "%</b> · 时长 " + dur + "min";
+  curvePts = (d.PTS || "").split(";").filter(Boolean).map(s => {
+    const a = s.split("|");
+    return { t: a[0] || "", soc: a[1] || "0", scr: parseInt(a[2] || "1", 10), inw: parseFloat(a[3] || "0"), batw: parseFloat(a[4] || "0"), tsh: parseFloat(a[5] || "0"), tb: parseFloat(a[6] || "0"), scale: a[7] || "0", ph: a[8] || "" };
+  });
+  hoverIdx = -1; drawCurve(); updateTip(-1);
+}
+
+function renderSessionsList(d) {
+  const sel = $("sessSel");
+  if (!sel) return;
+  if (!d || d.END !== "ok" || !d.LIST) {
+    sessionsList = [];
+    sel.innerHTML = '<option value="live">暂无历史充电记录（插电自动生成）</option>';
+    selectedSessId = "live";
+    return;
+  }
+  sessionsList = d.LIST.split(";").filter(Boolean).map(row => {
+    const a = row.split("|");
+    return { id: a[0], st: a[1], et: a[2], dur: a[3], ss: a[4], es: a[5], pk: a[6], eff: a[7], mah: a[8], gr: a[9], live: a[10] === "1" };
+  });
+  const keep = selectedSessId && sessionsList.some(x => x.id === selectedSessId);
+  if (!keep) selectedSessId = sessionsList.length ? sessionsList[0].id : "live";
+  sel.innerHTML = sessionsList.map((s, idx) => {
+    const pfx = s.live ? "⚡ 正在充 · " : ("#" + (sessionsList.length - idx) + " · ");
+    const label = pfx + (s.st || "").slice(0, 11) + " · " + s.ss + "%→" + s.es + "% · 峰" + s.pk + "W · " + s.eff + "%效 (" + s.gr + ")";
+    return '<option value="' + s.id + '"' + (s.id === selectedSessId ? ' selected' : '') + '>' + label + '</option>';
+  }).join("");
+}
+
+function renderCurveData(d) {
+  if (!d || d.END !== "ok" || !d.COUNT || d.COUNT === "0") {
+    curvePts = []; curveMeta = {}; $("sumTxt").textContent = "暂无充电曲线记录 · 插电后自动绘制"; drawCurve(); updateTip(-1); return;
+  }
+  curveMeta = d;
+  const offW = parseFloat(d.PEAK_OFF || "0"), peakW = parseFloat(d.PEAK_IN || "0");
+  const showPeak = Math.max(offW, peakW).toFixed(1), dur = Math.max(1, Math.round(parseFloat(d.DUR || "0")));
+  $("sumTxt").innerHTML = "峰值 <b>" + showPeak + "W</b>" + (offW > 0 ? (" · 熄屏最高 <b>" + offW.toFixed(1) + "W</b>") : "") + " · 时长 " + dur + "min · " + (d.SSOC || "0") + "%→" + (d.ESOC || "0") + "%";
+  curvePts = (d.PTS || "").split(";").filter(Boolean).map(s => {
+    const a = s.split("|");
+    return { t: a[0] || "", soc: a[1] || "0", scr: parseInt(a[2] || "1", 10), inw: parseFloat(a[3] || "0"), batw: parseFloat(a[4] || "0"), tsh: parseFloat(a[5] || "0"), tb: parseFloat(a[6] || "0"), scale: a[7] || "0", ph: a[8] || "" };
+  });
+  hoverIdx = -1; drawCurve(); updateTip(-1);
+}
+
+function handlePointer(clientX) {
+  if (!curvePts.length) return;
+  const rect = $("curveCanvas").getBoundingClientRect();
+  const rel = (clientX - rect.left - 10) / Math.max(1, rect.width - 22);
+  const idx = Math.round(Math.max(0, Math.min(1, rel)) * (curvePts.length - 1));
+  if (idx !== hoverIdx) { hoverIdx = idx; drawCurve(); updateTip(idx); }
+}
+
+const cvEl = $("curveCanvas");
+cvEl.addEventListener("pointerdown", e => { cvEl.setPointerCapture(e.pointerId); handlePointer(e.clientX); });
+cvEl.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") handlePointer(e.clientX); });
+window.addEventListener("resize", () => drawCurve());
+
+async function refreshStatus() {
+  if (document.hidden || busy) return;
+  renderStatus(parseKV(await execCmd("sh " + CTL + " status_ui")));
+}
+async function refreshHealth() {
+  if (document.hidden || busy) return;
+  renderHealth(parseKV(await execCmd("sh " + CTL + " health_ui")));
+}
+async function refreshSessions() {
+  if (curveScope === "recent") {
+    $("sessBar").style.display = "none";
+    $("sumCard").style.display = "none";
+    $("effGrid").style.display = "none";
+    renderCurveData(parseKV(await execCmd("sh " + CTL + " curve_ui recent")));
+    return;
+  }
+  $("sessBar").style.display = "flex";
+  $("sumCard").style.display = "flex";
+  $("effGrid").style.display = "grid";
+  renderSessionsList(parseKV(await execCmd("sh " + CTL + " sessions_ui")));
+  const sid = selectedSessId || "live";
+  renderSessionDetail(parseKV(await execCmd("sh " + CTL + " session_detail_ui " + sid)));
+}
+async function refreshCurve() {
+  await refreshSessions();
+}
+async function refreshLog() {
+  const d = parseKV(await execCmd("sh " + CTL + " log_ui"));
+  if (d.LOG) {
+    const box = $("logBox"); box.textContent = d.LOG.split("||").join("\n"); box.scrollTop = box.scrollHeight;
+  }
+}
+
+async function runAction(args, waitMsg) {
+  if (busy) return;
+  busy = true;
+  if (waitMsg) toast(waitMsg);
+  const out = await execCmd("sh " + CTL + " " + args);
+  busy = false;
+  const line = (out || "").trim().split("\n").pop() || "";
+  if (line.startsWith("OK|")) toast("✅ " + line.slice(3));
+  else if (line.startsWith("ERR|")) toast("⚠️ " + line.slice(4));
+  else toast(line || "命令已执行");
+  await refreshStatus(); await refreshHealth(); await refreshSessions(); await refreshLog();
+}
+
+$("mSmart").onclick = () => runAction("set mode smart", "切换至智能双态...");
+$("mTurbo").onclick = () => runAction("set mode turbo", "切换至全极速满血模式...");
+$("mCool").onclick = () => runAction("set mode cool", "切换至仅亮屏防卡...");
+$("mStock").onclick = () => runAction("set mode stock", "切换至原厂直通...");
+$("s85").onclick = () => runAction("set on_scale_0 85", "设置亮屏起始档为 85% (~20W)...");
+$("s100").onclick = () => runAction("set on_scale_0 100", "设置亮屏起始档为 100% (~24W)...");
+$("s115").onclick = () => runAction("set on_scale_0 115", "设置亮屏起始档为 115% (~28W)...");
+$("btnStart").onclick = () => runAction("start", "正在启动/刷新守护...");
+$("btnRevert").onclick = () => runAction("revert", "正在一键恢复原厂...");
+$("scSession").onclick = () => { curveScope = "session"; $("scSession").classList.add("active"); $("scRecent").classList.remove("active"); refreshSessions(); };
+$("scRecent").onclick = () => { curveScope = "recent"; $("scRecent").classList.add("active"); $("scSession").classList.remove("active"); refreshSessions(); };
+$("sessSel").onchange = async () => { selectedSessId = $("sessSel").value; renderSessionDetail(parseKV(await execCmd("sh " + CTL + " session_detail_ui " + selectedSessId))); };
+$("cRef").onclick = () => { toast("正在刷新历史场次与曲线..."); refreshSessions(); };
+$("btnHealthRef").onclick = () => { toast("正在刷新电池健康度..."); refreshHealth(); };
+$("btnHealthSnap").onclick = () => runAction("health_snap", "正在记录今日健康度快照...");
+$("btnLogRef").onclick = () => refreshLog();
+$("btnCoolapk").onclick = () => {
+  const url = "https://www.coolapk.com/u/18605502";
+  if (IS_DEMO) { window.open(url, "_blank"); return; }
+  toast("正在跳转酷安主页...");
+  execCmd("am start -a android.intent.action.VIEW -d " + url);
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { refreshStatus(); refreshHealth(); refreshSessions(); refreshLog(); }
+});
+
+(async () => {
+  await refreshStatus();
+  await refreshHealth();
+  await refreshSessions();
+  await refreshLog();
+  setInterval(refreshStatus, 2000);
+  setInterval(() => { if ($("panel-verify").classList.contains("active")) refreshSessions(); }, 12000);
+  setInterval(refreshHealth, 30000);
+})();
+</script>
+</body>
+</html>

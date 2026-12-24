@@ -1,0 +1,267 @@
+# Copyright (C) 2026 bleem (酷安 @skyfjn)
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# 这是脱敏的 Mihomo 高级结构示例，保留 DNS / 分组 / 分流规则的完整形状。
+# 所有服务器、密码、UUID、SNI、WebSocket Host 与 Path 都是占位符。
+# 使用前请逐项替换为你自己的节点参数；推荐优先在 WebUI 中导入自己的订阅。
+# 不要把真实节点提交到 Git。
+#
+# 注意：下方节点名称同时被 proxy-groups 引用，改名时请同步修改。
+# 双机合并 v14：中国大陆优化（懒测速/国内直连/AI 分流/FCM 直连）
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: true
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - localhost.ptlogin2.qq.com
+  - +.msftconnecttest.com
+  - +.mtalk.google.com
+  - mtalk.google.com
+  - +.mtalk4.google.com
+  nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  proxy-server-nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  nameserver-policy:
+    +.google.com:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+    +.googleapis.com:
+    - https://1.1.1.1/dns-query
+    +.gstatic.com:
+    - https://1.1.1.1/dns-query
+    +.youtube.com:
+    - https://1.1.1.1/dns-query
+    +.googlevideo.com:
+    - https://1.1.1.1/dns-query
+    +.openai.com:
+    - https://1.1.1.1/dns-query
+    +.anthropic.com:
+    - https://1.1.1.1/dns-query
+proxies:
+- name: 🇯🇵 示例-HY2-v4
+  type: hysteria2
+  server: jp-v4.example
+  port: 443
+  password: YOUR_HY2_PASSWORD_HERE
+  sni: YOUR_SNI
+  skip-cert-verify: true
+  up: 40 Mbps
+  down: 200 Mbps
+- name: 🇯🇵 示例-HY2-v6
+  type: hysteria2
+  server: jp-v6.example
+  port: 443
+  password: YOUR_HY2_PASSWORD_HERE
+  sni: YOUR_SNI
+  skip-cert-verify: true
+  up: 40 Mbps
+  down: 200 Mbps
+- alpn:
+  - h3
+  congestion-controller: bbr
+  disable-sni: true
+  name: 🇺🇸 示例-TUIC
+  password: YOUR_TUIC_PASSWORD_HERE
+  port: 53545
+  reduce-rtt: true
+  server: us-node.example
+  skip-cert-verify: true
+  sni: YOUR_SNI
+  type: tuic
+  udp: true
+  udp-relay-mode: native
+  uuid: YOUR_TUIC_UUID_HERE
+- alterId: 0
+  cipher: auto
+  fast-open: true
+  name: 🇺🇸 示例-VMess
+  network: ws
+  port: 443
+  server: ws-node.example
+  servername: YOUR_WS_HOST
+  tls: true
+  type: vmess
+  udp: true
+  uuid: YOUR_VMESS_UUID_HERE
+  ws-opts:
+    headers:
+      Host: YOUR_WS_HOST
+    path: /YOUR_WEBSOCKET_PATH_HERE
+- down: '100'
+  name: 🇺🇸 示例-HY2
+  obfs: salamander
+  obfs-password: YOUR_OBFS_PASSWORD_HERE
+  password: YOUR_HY2_PASSWORD_HERE
+  port: 44842
+  server: us-node.example
+  skip-cert-verify: true
+  sni: YOUR_SNI
+  type: hysteria2
+  udp: true
+  up: '50'
+proxy-groups:
+- name: 🚀 代理
+  type: select
+  proxies:
+  - ⚡ 自动优选
+  - 🇯🇵 日本
+  - 🇺🇸 美国
+  - DIRECT
+- name: ⚡ 自动优选
+  type: url-test
+  proxies:
+  - 🇯🇵 示例-HY2-v4
+  - 🇺🇸 示例-HY2
+  - 🇺🇸 示例-TUIC
+  - 🇺🇸 示例-VMess
+  url: https://www.gstatic.com/generate_204
+  interval: 300
+  tolerance: 50
+  timeout: 3000
+  lazy: true
+- name: 🇯🇵 日本
+  type: select
+  proxies:
+  - 🇯🇵 示例-HY2-v4
+  - 🇯🇵 示例-HY2-v6
+- name: 🇺🇸 美国
+  type: url-test
+  proxies:
+  - 🇺🇸 示例-HY2
+  - 🇺🇸 示例-TUIC
+  - 🇺🇸 示例-VMess
+  url: https://www.gstatic.com/generate_204
+  interval: 300
+  tolerance: 50
+  timeout: 3000
+  lazy: true
+- name: 🛟 谷歌回退
+  type: url-test
+  proxies:
+  - 🇯🇵 示例-HY2-v4
+  - 🇺🇸 示例-HY2
+  - 🇺🇸 示例-TUIC
+  - 🇺🇸 示例-VMess
+  url: https://www.gstatic.com/generate_204
+  interval: 300
+  tolerance: 50
+  timeout: 3000
+  lazy: true
+- name: 🤖 AI
+  type: select
+  proxies:
+  - 🇯🇵 日本
+  - 🇺🇸 美国
+  - ⚡ 自动优选
+rules:
+- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+- IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+- IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+- DOMAIN-SUFFIX,lan,DIRECT
+- DOMAIN-SUFFIX,local,DIRECT
+- DST-PORT,5228,DIRECT
+- DST-PORT,5229,DIRECT
+- DST-PORT,5230,DIRECT
+- DOMAIN-KEYWORD,mtalk,DIRECT
+- DOMAIN-SUFFIX,openai.com,🤖 AI
+- DOMAIN-SUFFIX,chatgpt.com,🤖 AI
+- DOMAIN-SUFFIX,oaistatic.com,🤖 AI
+- DOMAIN-SUFFIX,oaiusercontent.com,🤖 AI
+- DOMAIN-SUFFIX,anthropic.com,🤖 AI
+- DOMAIN-SUFFIX,claude.ai,🤖 AI
+- DOMAIN-SUFFIX,muse.ai,🇺🇸 美国
+- DOMAIN-SUFFIX,meta.ai,🇺🇸 美国
+- DOMAIN-SUFFIX,ai.meta.com,🇺🇸 美国
+- DOMAIN-SUFFIX,google.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,google.com.hk,🛟 谷歌回退
+- DOMAIN-SUFFIX,gstatic.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,googleapis.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,googlevideo.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,googleusercontent.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,googleadservices.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,google-analytics.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,withgoogle.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,ggpht.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,gvt1.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,gvt2.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,youtube.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,youtu.be,🛟 谷歌回退
+- DOMAIN-SUFFIX,ytimg.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,gmail.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,goo.gl,🛟 谷歌回退
+- DOMAIN-SUFFIX,1e100.net,🛟 谷歌回退
+- DOMAIN-SUFFIX,gemini.google,🛟 谷歌回退
+- DOMAIN-KEYWORD,gemini,🛟 谷歌回退
+- DOMAIN-SUFFIX,android.com,🛟 谷歌回退
+- DOMAIN-SUFFIX,apple.com,DIRECT
+- DOMAIN-SUFFIX,icloud.com,DIRECT
+- DOMAIN-SUFFIX,mzstatic.com,DIRECT
+- DOMAIN-SUFFIX,cdn-apple.com,DIRECT
+- DOMAIN-SUFFIX,baidu.com,DIRECT
+- DOMAIN-SUFFIX,bdstatic.com,DIRECT
+- DOMAIN-SUFFIX,qq.com,DIRECT
+- DOMAIN-SUFFIX,gtimg.com,DIRECT
+- DOMAIN-SUFFIX,wechat.com,DIRECT
+- DOMAIN-SUFFIX,tencent.com,DIRECT
+- DOMAIN-SUFFIX,myqcloud.com,DIRECT
+- DOMAIN-SUFFIX,taobao.com,DIRECT
+- DOMAIN-SUFFIX,tmall.com,DIRECT
+- DOMAIN-SUFFIX,alipay.com,DIRECT
+- DOMAIN-SUFFIX,alicdn.com,DIRECT
+- DOMAIN-SUFFIX,aliyun.com,DIRECT
+- DOMAIN-SUFFIX,aliyuncs.com,DIRECT
+- DOMAIN-SUFFIX,alibaba.com,DIRECT
+- DOMAIN-SUFFIX,jd.com,DIRECT
+- DOMAIN-SUFFIX,360buyimg.com,DIRECT
+- DOMAIN-SUFFIX,bilibili.com,DIRECT
+- DOMAIN-SUFFIX,hdslb.com,DIRECT
+- DOMAIN-SUFFIX,douyin.com,DIRECT
+- DOMAIN-SUFFIX,douyinpic.com,DIRECT
+- DOMAIN-SUFFIX,douyinvod.com,DIRECT
+- DOMAIN-SUFFIX,bytedance.com,DIRECT
+- DOMAIN-SUFFIX,byteimg.com,DIRECT
+- DOMAIN-SUFFIX,snssdk.com,DIRECT
+- DOMAIN-SUFFIX,toutiao.com,DIRECT
+- DOMAIN-SUFFIX,zhihu.com,DIRECT
+- DOMAIN-SUFFIX,zhimg.com,DIRECT
+- DOMAIN-SUFFIX,weibo.com,DIRECT
+- DOMAIN-SUFFIX,163.com,DIRECT
+- DOMAIN-SUFFIX,126.net,DIRECT
+- DOMAIN-SUFFIX,netease.com,DIRECT
+- DOMAIN-SUFFIX,meituan.com,DIRECT
+- DOMAIN-SUFFIX,dianping.com,DIRECT
+- DOMAIN-SUFFIX,xiaohongshu.com,DIRECT
+- DOMAIN-SUFFIX,xhscdn.com,DIRECT
+- DOMAIN-SUFFIX,kuaishou.com,DIRECT
+- DOMAIN-SUFFIX,kwimgs.com,DIRECT
+- DOMAIN-SUFFIX,pinduoduo.com,DIRECT
+- DOMAIN-SUFFIX,xiaomi.com,DIRECT
+- DOMAIN-SUFFIX,mi.com,DIRECT
+- DOMAIN-SUFFIX,miui.com,DIRECT
+- DOMAIN-SUFFIX,huawei.com,DIRECT
+- DOMAIN-SUFFIX,hicloud.com,DIRECT
+- DOMAIN-SUFFIX,vivo.com,DIRECT
+- DOMAIN-SUFFIX,oppo.com,DIRECT
+- DOMAIN-SUFFIX,heytapmobi.com,DIRECT
+- DOMAIN-SUFFIX,ctrip.com,DIRECT
+- DOMAIN-SUFFIX,amap.com,DIRECT
+- DOMAIN-SUFFIX,autonavi.com,DIRECT
+- DOMAIN-SUFFIX,iqiyi.com,DIRECT
+- DOMAIN-SUFFIX,youku.com,DIRECT
+- DOMAIN-SUFFIX,mgtv.com,DIRECT
+- DOMAIN-SUFFIX,cn,DIRECT
+- GEOIP,CN,DIRECT
+- MATCH,🚀 代理

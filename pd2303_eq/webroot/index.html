@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>PD2303 扬声器专属均衡器 (X Fold3 EQ)</title>
+<style>
+:root {
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --sub: #ecedf6;
+  --text: #131526;
+  --muted: #646982;
+  --border: rgba(18, 20, 38, 0.08);
+  --border-strong: rgba(18, 20, 38, 0.14);
+  --accent: #4338ca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(67, 56, 202, 0.10);
+
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.11);
+  --term-bg: #11131e;
+  --term-text: #d5d9ee;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b10;
+    --card: #131520;
+    --sub: #1b1e2e;
+    --text: #eef0fa;
+    --muted: #8890ac;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --accent: #818cf8;
+    --accent-fg: #0d0e1a;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --err: #f87171;
+    --err-soft: rgba(248, 113, 113, 0.15);
+    --term-bg: #0d0f18;
+    --term-text: #c8cee6;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-ic svg { width: 20px; height: 20px; }
+.title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.3px; }
+.sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.demo-chip { display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.demo-chip.show { display: inline-flex; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--sub); color: var(--muted);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.err { background: var(--err-soft); color: var(--err); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; }
+.pill.ok .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: currentColor; opacity: 0.35; animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(0.75); opacity: 0.55; } 75%, 100% { transform: scale(1.9); opacity: 0; } }
+
+.banner {
+  display: none; padding: 10px 13px; border-radius: var(--radius-lg); background: var(--err-soft); color: var(--err);
+  font-size: 12.5px; font-weight: 600; border: 1px solid rgba(220, 38, 38, 0.25);
+  justify-content: space-between; align-items: center; gap: 10px;
+}
+.banner.show { display: flex; }
+
+.eq-chart-wrap {
+  margin-top: 10px; background: var(--sub); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 10px 10px 6px; overflow: hidden;
+}
+.eq-chart { width: 100%; height: 128px; display: block; }
+.eq-chart text { font-family: inherit; fill: var(--muted); font-size: 9.5px; font-weight: 600; }
+
+.tabs {
+  position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20;
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.tab-btn {
+  border: none; background: transparent; color: var(--muted); font-family: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px; border-radius: 11px; cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), color 0.18s, transform 0.12s;
+}
+.tab-btn:active { transform: scale(0.97); }
+.tab-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+.tab-panel { display: none; flex-direction: column; gap: 10px; }
+.tab-panel.active { display: flex; }
+
+.bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 14px 15px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+}
+.span-2 { grid-column: span 2; }
+.span-4 { grid-column: span 2; }
+@media (min-width: 680px) {
+  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .span-2 { grid-column: span 2; }
+  .span-4 { grid-column: span 4; }
+}
+
+.t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.t-sub { font-size: 11px; color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-num { font-size: 19px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.25; margin-top: 6px; }
+.mini-val { font-size: 15.5px; font-weight: 800; letter-spacing: -0.2px; margin: 6px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 7px; font-size: 11px; font-weight: 600; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.err { background: var(--err-soft); color: var(--err); }
+.tag.mut { background: var(--sub); color: var(--muted); }
+
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn.danger { background: var(--err-soft); color: var(--err); border-color: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+
+.seg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (min-width: 680px) { .seg-grid { grid-template-columns: repeat(5, 1fr); } }
+.p-btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 10px 11px; text-align: left; cursor: pointer;
+  transition: transform 0.12s, background-color 0.18s;
+}
+.p-btn:active { transform: scale(0.97); }
+.p-btn b { display: block; font-size: 13px; font-weight: 700; }
+.p-btn span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+.p-btn.active { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.p-btn.active span { color: var(--accent-fg); opacity: 0.85; }
+.p-btn.flat-wide { grid-column: span 2; }
+@media (min-width: 680px) { .p-btn.flat-wide { grid-column: span 1; } }
+
+.eq-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.eq-row { display: grid; grid-template-columns: 56px 1fr 58px; align-items: center; gap: 10px; }
+.eq-f { font-size: 12px; font-weight: 600; color: var(--muted); }
+.eq-v { font-size: 12px; font-weight: 700; text-align: right; color: var(--accent); }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; margin: 0; }
+
+.sw-list { display: flex; flex-direction: column; margin-top: 4px; }
+.sw-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.sw-row:last-child { border-bottom: none; padding-bottom: 2px; }
+.sw-t { font-size: 13.5px; font-weight: 600; }
+.sw-s { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.sw {
+  width: 44px; height: 25px; border-radius: 999px; background: var(--sub); border: 1px solid var(--border-strong);
+  position: relative; cursor: pointer; flex-shrink: 0; transition: background-color 0.2s var(--ease-out);
+}
+.sw::after {
+  content: ""; position: absolute; width: 19px; height: 19px; border-radius: 50%; background: var(--card);
+  top: 2px; left: 2px; box-shadow: 0 1px 3px rgba(0,0,0,0.22); transition: transform 0.2s var(--ease-out);
+}
+.sw.on { background: var(--accent); border-color: transparent; }
+.sw.on::after { transform: translateX(19px); background: #fff; }
+
+.logbox {
+  background: var(--term-bg); color: var(--term-text); border-radius: var(--radius-md);
+  padding: 11px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  white-space: pre-wrap; word-break: break-all; max-height: 280px; overflow-y: auto; margin-top: 10px; line-height: 1.5;
+}
+
+.foot {
+  display: flex; justify-content: space-between; align-items: center; padding: 4px 6px;
+  font-size: 11.5px; color: var(--muted);
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(14px); background: var(--text); color: var(--bg);
+  padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: 0.2s var(--ease-out); z-index: 99; white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+          <path d="M4 18V12M4 8V6M12 18V14M12 10V6M20 18V9M20 5V6"/>
+          <circle cx="4" cy="10" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="7" r="2"/>
+        </svg>
+      </div>
+      <div style="min-width:0">
+        <div class="title">PD2303 扬声器专属均衡器</div>
+        <div class="sub">
+          <span id="subVer">X Fold3 实测调音 v1.5.1 · 软重启全自动自愈 + 双屏休眠</span>
+          <span class="demo-chip" id="demoChip">预览模式</span>
+        </div>
+      </div>
+    </div>
+    <div class="pill warn" id="statusPill"><span class="dot"></span><span id="statusText">检测中</span></div>
+  </div>
+
+  <div class="banner" id="errBanner">
+    <span id="errBannerText">音频引擎异常，需要重建上下文</span>
+    <button class="btn sm danger" id="btnBannerFix">一键恢复</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="home">总览</button>
+    <button class="tab-btn" data-tab="eq">10 段精调</button>
+    <button class="tab-btn" data-tab="diag">诊断日志</button>
+  </div>
+
+  <!-- TAB 1: HOME -->
+  <div class="tab-panel active" id="panel-home">
+    <div class="bento">
+      <div class="tile span-2">
+        <div class="t-head"><span>当前音频通道</span><span class="tag mut" id="tRouteTag">检测中</span></div>
+        <div class="hero-num" id="routeTitle">等待引擎状态...</div>
+        <div class="t-sub" id="routeSub" style="margin-top:3px">Session 0 · +4~6dB 甜点校准</div>
+        <div class="btn-row" style="grid-template-columns:1fr 1fr 1fr">
+          <button class="btn primary" id="btnToggle">启动引擎</button>
+          <button class="btn" id="btnRestart">重启引擎</button>
+          <button class="btn" id="btnRevert">还原原厂</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>动态等响度</span></div>
+        <div class="mini-val num" id="mDynBoost">--</div>
+        <div class="t-sub num" id="mVolSub">外放音量 --</div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>场景与姿态</span></div>
+        <div class="mini-val" id="mScene">默认基准</div>
+        <div class="t-sub num" id="mPosture">合上直板 · 0°</div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>X Fold3 实测声学预设（v1.5.1）</span><span class="tag ok" id="presetTag">--</span></div>
+        <div class="seg-grid">
+          <button class="p-btn" data-p="xfold3_natural"><b>实测均衡（默认）</b><span>+4~6dB 甜点 · 饱满自然不突兀</span></button>
+          <button class="p-btn" data-p="xfold3_warm"><b>影院厚重</b><span>适度补中低频厚度 · 看剧有氛围</span></button>
+          <button class="p-btn" data-p="xfold3_vocal"><b>清晰人声</b><span>1-4kHz 提亮 · 播客/视频对白通透</span></button>
+          <button class="p-btn" data-p="xfold3_bright"><b>通透明亮</b><span>抬升 4-16kHz 细节与立体空气感</span></button>
+          <button class="p-btn flat-wide" data-p="flat"><b>原厂直通（AB对比）</b><span>全部归零并关闭自适应与压限</span></button>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>动态处理与智能策略</span></div>
+        <div class="sw-list">
+          <div class="sw-row">
+            <div><div class="sw-t">ISO 226 动态等响度变形（推荐）</div><div class="sw-s">低音量同步微抬低频与人声曲线并补 +2.5dB，高音量平滑退坡</div></div>
+            <div class="sw on" id="swDyn"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">真实音轨场景自适应（推荐）</div><div class="sw-s">优先锁定后台播放中的 media_session，再回退前台 App 自动微调</div></div>
+            <div class="sw on" id="swScene"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">折叠 / 旋转姿态立体声微调（推荐）</div><div class="sw-s">合上对称 · 展开竖屏柔和左偏与微平衡 · 展开横屏防手掌遮挡</div></div>
+            <div class="sw on" id="swPosture"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">额外响度增强（LoudnessEnhancer）</div><div class="sw-s">默认关闭防叠加过猛；仅在嘈杂户外想再大声一点时打开</div></div>
+            <div class="sw" id="swLe"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">多段动态压缩（MBC 甜点版）</div><div class="sw-s">平滑动态、托底细节，不再压低或暴增整体响度</div></div>
+            <div class="sw on" id="swMbc"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">防破音限幅器（Limiter）</div><div class="sw-s">-0.8 dB 软释放限幅保护，大音量外放不破音不抽吸</div></div>
+            <div class="sw on" id="swLim"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">仅外放生效（耳机自动直通）</div><div class="sw-s">连接蓝牙或有线耳机时自动旁路，互不干扰</div></div>
+            <div class="sw on" id="swAutoSpk"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">开机 / 软重启自动启动</div><div class="sw-s">适配 KernelSU 临时 root 软重启自动恢复</div></div>
+            <div class="sw on" id="swAutoStart"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: 10-BAND EQ -->
+  <div class="tab-panel" id="panel-eq">
+    <div class="bento">
+      <div class="tile span-4">
+        <div class="t-head"><span>10 段实时均衡（拖动毫秒级生效）</span><button class="btn sm" id="btnResetDefault">恢复实测默认</button></div>
+        <div class="eq-chart-wrap">
+          <svg class="eq-chart" id="eqChart" viewBox="0 0 360 120" preserveAspectRatio="none" aria-label="10段EQ实时频响曲线"></svg>
+        </div>
+        <div class="eq-list" id="eqList"></div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px">
+          <div class="eq-row">
+            <div class="eq-f" style="color:var(--text)">前置增益</div>
+            <input type="range" id="slGain" min="-6" max="10" step="0.5" value="1.0">
+            <div class="eq-v num" id="valGain">+1.0 dB</div>
+          </div>
+          <div class="eq-row">
+            <div class="eq-f" style="color:var(--text)">户外增强</div>
+            <input type="range" id="slLe" min="0" max="600" step="50" value="100">
+            <div class="eq-v num" id="valLe">+1.0 dB</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: DIAG & LOGS -->
+  <div class="tab-panel" id="panel-diag">
+    <div class="bento">
+      <div class="tile span-4">
+        <div class="t-head">
+          <span>运行日志（控制面 + DSP 守护进程）</span>
+          <button class="btn sm primary" id="btnLogRef">刷新日志</button>
+        </div>
+        <div class="logbox" id="logBox">点击「刷新日志」加载...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot"><span>PD2303 专属定制 · X Fold3 实测调音 v1.5.1</span><span id="footMeta">音轨自适应 · 双屏休眠</span></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const CTL = "/data/adb/modules/pd2303_eq/scripts/ctl.sh";
+const FREQS = ["31Hz","62Hz","125Hz","250Hz","500Hz","1kHz","2kHz","4kHz","8kHz","16kHz"];
+const PRESET_NAMES = {
+  xfold3_natural: "实测均衡", xfold3_warm: "影院厚重", xfold3_vocal: "清晰人声",
+  xfold3_bright: "通透明亮", flat: "原厂直通", custom: "自定义"
+};
+const SCENE_NAMES = {
+  music: "音乐纯净", vocal: "人声增强", cinema: "影院氛围", default: "默认基准"
+};
+const POSTURE_NAMES = {
+  folded: "合上直板", unfolded_port: "展开竖屏", unfolded_land: "展开横屏"
+};
+const SRC_NAMES = {
+  media: "后台音轨", fg: "前台应用", none: "待机"
+};
+const POWER_NAMES = {
+  active: "播放调音中", idle: "待机节能", sleep: "息屏深睡", standby: "旁路待机", stopped: "已停止"
+};
+const $ = id => document.getElementById(id);
+const IS_DEMO = (typeof ksu === "undefined" || typeof ksu.exec !== "function");
+if (IS_DEMO) $("demoChip").classList.add("show");
+
+let busy = false;
+let statusInFlight = false;
+let dragging = false;
+let pushTimer = null;
+let eqPushPending = false;
+let curBands = [-6.0,-3.5,2.0,4.0,3.0,-0.5,0.0,1.5,2.5,2.0];
+let curState = {
+  running: "0", mbc: "1", limiter: "1", dyn_loudness: "1", scene_auto: "1", posture_auto: "1",
+  loudness_enh: "0", loudness_mb: "100", auto_speaker: "1", autostart: "1",
+  preset: "xfold3_natural", input_gain: "1.0", scene: "default", posture: "folded"
+};
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function fmtDb(v) { const n = parseFloat(v || 0); return (n > 0 ? "+" : "") + n.toFixed(1) + " dB"; }
+function fmtMb(v) { const n = parseFloat(v || 0) / 100.0; return (n > 0 ? "+" : "") + n.toFixed(1) + " dB"; }
+
+function execCmd(cmd, timeoutMs = 12000) {
+  if (IS_DEMO) return Promise.resolve("running=1;;pid=14653;;rss_mb=15.0;;engine=DynamicsProcessing;;route=speaker;;effect_active=1;;enabled=1;;auto_speaker=1;;autostart=1;;mbc=1;;limiter=1;;dyn_loudness=1;;scene_auto=1;;posture_auto=1;;loudness_enh=0;;loudness_mb=100;;preset=xfold3_natural;;input_gain=1.0;;bands=-6.0,-3.5,2.0,4.0,3.0,-0.5,0.0,1.5,2.5,2.0;;vol_idx=45;;vol_max=150;;dyn_gain=2.5;;morph=1.00;;eff_loudness_mb=0;;le_ready=1;;scene=music;;scene_src=media;;app_pkg=com.netease.cloudmusic;;posture=unfolded_land;;rot=90;;screen_on=1;;playing=1;;power_mode=active;;err=");
+  return new Promise(resolve => {
+    try {
+      if (ksu.exec.length >= 3) {
+        const cb = "__eq_cb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; delete window[cb]; resolve(""); } }, timeoutMs);
+        window[cb] = (errno, stdout) => {
+          if (done) return; done = true; clearTimeout(timer); delete window[cb];
+          resolve(typeof stdout === "string" ? stdout : "");
+        };
+        const r = ksu.exec(cmd, "{}", cb);
+        if (typeof r === "string" && r.length > 0 && !done) { done = true; clearTimeout(timer); delete window[cb]; resolve(r); }
+        return;
+      }
+      const r = ksu.exec(cmd);
+      if (typeof r === "string") return resolve(r);
+      if (r && typeof r.then === "function") return r.then(x => resolve(typeof x === "string" ? x : (x && x.stdout) || "")).catch(() => resolve(""));
+      resolve("");
+    } catch (e) { resolve(""); }
+  });
+}
+
+function parseKV(raw) {
+  const m = {};
+  if (!raw) return m;
+  raw.trim().split(";;").forEach(p => { const i = p.indexOf("="); if (i > 0) m[p.slice(0, i)] = p.slice(i + 1); });
+  return m;
+}
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    const tab = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tab));
+    if (tab === "diag") refreshLog();
+  };
+});
+
+const eqList = $("eqList");
+function renderEqCurve() {
+  const svg = $("eqChart");
+  if (!svg) return;
+  const W = 360, H = 120, padL = 26, padR = 12, padT = 12, padB = 20;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const minDb = -8, maxDb = 8;
+  const yOf = db => {
+    const c = Math.max(minDb, Math.min(maxDb, db));
+    return padT + ((maxDb - c) / (maxDb - minDb)) * plotH;
+  };
+  const pts = curBands.map((v, i) => ({
+    x: padL + (i / (curBands.length - 1)) * plotW,
+    y: yOf(v),
+    v
+  }));
+  // Smooth Catmull-Rom to cubic Bezier path
+  let dLine = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = Math.max(padT, Math.min(padT + plotH, p1.y + (p2.y - p0.y) / 6));
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = Math.max(padT, Math.min(padT + plotH, p2.y - (p3.y - p1.y) / 6));
+    dLine += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  const y0 = yOf(0).toFixed(1);
+  const dArea = `${dLine} L ${pts[pts.length - 1].x.toFixed(1)} ${y0} L ${pts[0].x.toFixed(1)} ${y0} Z`;
+  const labels = ["31","62","125","250","500","1k","2k","4k","8k","16k"];
+  let h = `<defs><linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.03"/></linearGradient></defs>`;
+  [8, 4, 0, -4, -8].forEach(db => {
+    const y = yOf(db).toFixed(1);
+    const isZero = db === 0;
+    h += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${isZero ? 'var(--border-strong)' : 'var(--border)'}" stroke-width="${isZero ? 1.2 : 0.8}" ${isZero ? 'stroke-dasharray="3 3"' : ''}/>`;
+    if (db === 8 || db === 0 || db === -8) {
+      h += `<text x="${padL - 4}" y="${(parseFloat(y) + 3).toFixed(1)}" text-anchor="end">${db > 0 ? '+' + db : db}</text>`;
+    }
+  });
+  h += `<path d="${dArea}" fill="url(#eqFill)"/>`;
+  h += `<path d="${dLine}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  pts.forEach((p, i) => {
+    h += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.1" fill="var(--card)" stroke="var(--accent)" stroke-width="2"/>`;
+    h += `<text x="${p.x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${labels[i]}</text>`;
+  });
+  svg.innerHTML = h;
+}
+FREQS.forEach((f, idx) => {
+  const row = document.createElement("div"); row.className = "eq-row";
+  row.innerHTML = `<div class="eq-f num">${f}</div><input type="range" id="sl_${idx}" min="-8" max="8" step="0.5" value="${curBands[idx]}"><div class="eq-v num" id="val_${idx}">${fmtDb(curBands[idx])}</div>`;
+  eqList.appendChild(row);
+  const sl = row.querySelector("input");
+  sl.oninput = () => {
+    dragging = true;
+    curBands[idx] = parseFloat(sl.value);
+    $(`val_${idx}`).textContent = fmtDb(curBands[idx]);
+    renderEqCurve();
+    schedulePushEq();
+  };
+  sl.onchange = () => { dragging = false; schedulePushEq(true); };
+});
+renderEqCurve();
+
+$("slGain").oninput = () => { dragging = true; $("valGain").textContent = fmtDb($("slGain").value); schedulePushEq(); };
+$("slGain").onchange = () => { dragging = false; schedulePushEq(true); };
+$("slLe").oninput = () => { dragging = true; $("valLe").textContent = fmtMb($("slLe").value); schedulePushEq(); };
+$("slLe").onchange = () => { dragging = false; schedulePushEq(true); };
+
+function schedulePushEq(immediate = false) {
+  eqPushPending = true;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    const csv = curBands.map(v => v.toFixed(1)).join(",");
+    const ig = parseFloat($("slGain").value).toFixed(1);
+    const mbc = $("swMbc").classList.contains("on") ? "1" : "0";
+    const lim = $("swLim").classList.contains("on") ? "1" : "0";
+    const lmb = String(Math.round(parseFloat($("slLe").value || "0")));
+    try {
+      const out = await execCmd(`sh ${CTL} set_eq '${csv}' '${ig}' ${mbc} ${lim} '${lmb}'`);
+      const line = (out || "").trim().split("\n").pop() || "";
+      if (line.startsWith("ERR:")) {
+        toast("保存失败: " + line.slice(4));
+      } else {
+        $("presetTag").textContent = "自定义";
+        document.querySelectorAll(".p-btn").forEach(b => b.classList.remove("active"));
+      }
+    } finally {
+      eqPushPending = false;
+    }
+  }, immediate ? 10 : 120);
+}
+
+function render(d) {
+  if (!d || !d.running) return;
+  curState = d;
+  const run = d.running === "1";
+  const hasErr = run && (d.engine === "Error" || (d.err && d.err.length > 0));
+  const pmName = POWER_NAMES[d.power_mode] || (d.effect_active === "1" ? "调音中" : "待机");
+
+  const banner = $("errBanner");
+  if (hasErr) {
+    banner.classList.add("show");
+    $("errBannerText").textContent = "音频引擎异常（" + (d.err || d.engine) + "），建议一键恢复";
+  } else {
+    banner.classList.remove("show");
+  }
+
+  const pill = $("statusPill");
+  if (!run) {
+    pill.className = "pill warn";
+    $("statusText").textContent = "已停止";
+  } else if (hasErr) {
+    pill.className = "pill err";
+    $("statusText").textContent = "引擎异常";
+  } else if (d.effect_active === "1") {
+    pill.className = "pill ok";
+    $("statusText").textContent = d.power_mode === "active" ? "调音生效中" : "已就绪·节能";
+  } else {
+    pill.className = "pill warn";
+    $("statusText").textContent = "旁路待机";
+  }
+
+  const btnT = $("btnToggle");
+  btnT.textContent = run ? "停止引擎" : "启动引擎";
+  btnT.className = "btn " + (run ? "danger" : "primary");
+
+  const rt = $("tRouteTag");
+  if (!run) {
+    rt.textContent = "未运行"; rt.className = "tag mut";
+    $("routeTitle").textContent = "均衡器已停止";
+    $("routeSub").textContent = "当前为原厂外放直通 · 点「启动引擎」接管调音";
+  } else if (hasErr) {
+    rt.textContent = "引擎异常"; rt.className = "tag err";
+    $("routeTitle").textContent = "音频上下文需重建";
+    $("routeSub").textContent = "请点「重启引擎」恢复: " + (d.err || d.engine);
+  } else if (d.route === "call") {
+    rt.textContent = "通话直通"; rt.className = "tag warn";
+    $("routeTitle").textContent = "通话 / 免提模式";
+    $("routeSub").textContent = "已自动旁路，不干扰通话人声与回声消除";
+  } else if (d.route === "external") {
+    rt.textContent = "自动直通"; rt.className = "tag warn";
+    $("routeTitle").textContent = "蓝牙 / 有线耳机";
+    $("routeSub").textContent = d.auto_speaker === "1" ? "已自动旁路，不干扰耳机音质" : "当前强制开启均衡器";
+  } else if (d.route === "speaker") {
+    rt.textContent = "外放生效"; rt.className = "tag ok";
+    $("routeTitle").textContent = "内置外放扬声器";
+    $("routeSub").textContent = `${d.engine} · ${pmName} · ${d.rss_mb} MB · PID ${d.pid}`;
+  } else {
+    rt.textContent = "全局混音"; rt.className = "tag ok";
+    $("routeTitle").textContent = "Session 0 全局通道";
+    $("routeSub").textContent = `${d.engine} · ${pmName} · ${d.rss_mb} MB · PID ${d.pid}`;
+  }
+
+  const dg = parseFloat(d.dyn_gain || "0");
+  const lm = parseInt(d.eff_loudness_mb || "0", 10);
+  const mf = Math.round(parseFloat(d.morph || "0") * 100);
+  const totalDyn = dg + (lm / 100.0);
+  $("mDynBoost").textContent = run && d.effect_active === "1" ? ("+" + totalDyn.toFixed(1) + " dB") : "0.0 dB";
+  const vIdx = parseInt(d.vol_idx || "-1", 10);
+  const vMax = parseInt(d.vol_max || "150", 10);
+  if (run && vIdx >= 0) {
+    const pct = Math.round((vIdx / Math.max(1, vMax)) * 100);
+    $("mVolSub").textContent = `音量 ${vIdx}/${vMax} (${pct}%) · 变形 ${mf}%`;
+  } else {
+    $("mVolSub").textContent = run ? "外放音量待读取" : "引擎已停止";
+  }
+
+  const scName = SCENE_NAMES[d.scene] || "默认基准";
+  const srcName = SRC_NAMES[d.scene_src] || "";
+  const pName = POSTURE_NAMES[d.posture] || "合上直板";
+  $("mScene").textContent = run ? (d.scene_auto === "1" ? scName : "手动预设") : "已停止";
+  $("mPosture").textContent = run ? (`${pName} ${d.rot || 0}°` + (srcName ? ` · ${srcName}` : "")) : "未运行";
+
+  $("presetTag").textContent = PRESET_NAMES[d.preset] || d.preset || "--";
+  document.querySelectorAll(".p-btn").forEach(b => b.classList.toggle("active", b.dataset.p === d.preset));
+
+  $("swDyn").classList.toggle("on", d.dyn_loudness === "1");
+  $("swScene").classList.toggle("on", d.scene_auto === "1");
+  $("swPosture").classList.toggle("on", d.posture_auto === "1");
+  $("swLe").classList.toggle("on", d.loudness_enh === "1");
+  $("swMbc").classList.toggle("on", d.mbc === "1");
+  $("swLim").classList.toggle("on", d.limiter === "1");
+  $("swAutoSpk").classList.toggle("on", d.auto_speaker === "1");
+  $("swAutoStart").classList.toggle("on", d.autostart === "1");
+
+  if (!dragging && d.bands) {
+    const arr = d.bands.split(",").map(Number);
+    if (arr.length === 10 && arr.every(n => !isNaN(n))) {
+      curBands = arr;
+      arr.forEach((v, i) => { $(`sl_${i}`).value = v; $(`val_${i}`).textContent = fmtDb(v); });
+      renderEqCurve();
+    }
+    if (d.input_gain !== undefined) {
+      $("slGain").value = parseFloat(d.input_gain);
+      $("valGain").textContent = fmtDb(d.input_gain);
+    }
+    if (d.loudness_mb !== undefined) {
+      $("slLe").value = parseInt(d.loudness_mb, 10) || 0;
+      $("valLe").textContent = fmtMb(d.loudness_mb);
+    }
+  }
+}
+
+async function refreshStatus() {
+  if (document.hidden || busy || statusInFlight || dragging || eqPushPending) return;
+  statusInFlight = true;
+  try { render(parseKV(await execCmd(`sh ${CTL} status_ui`))); }
+  finally { statusInFlight = false; }
+}
+
+async function runAction(args, msg) {
+  if (busy) return;
+  busy = true;
+  if (msg) toast(msg);
+  const out = await execCmd(`sh ${CTL} ${args}`);
+  busy = false;
+  const line = (out || "").trim().split("\n").pop() || "";
+  if (line.startsWith("OK:")) toast("已生效");
+  else if (line.startsWith("ERR:")) toast("失败: " + line.slice(4));
+  await refreshStatus();
+}
+
+$("btnToggle").onclick = () => runAction(curState.running === "1" ? "stop" : "start", curState.running === "1" ? "正在停止引擎..." : "正在启动引擎...");
+$("btnRestart").onclick = () => runAction("restart", "正在重启引擎...");
+$("btnBannerFix").onclick = () => runAction("restart", "正在一键重建音频引擎...");
+$("btnRevert").onclick = () => runAction("revert", "正在一键还原原厂...");
+$("btnResetDefault").onclick = () => runAction("apply_preset xfold3_natural", "恢复实测均衡默认...");
+document.querySelectorAll(".p-btn").forEach(b => {
+  b.onclick = () => runAction(`apply_preset ${b.dataset.p}`, "正在切换预设...");
+});
+$("swDyn").onclick = () => runAction(`set_opt dyn_loudness ${curState.dyn_loudness === "1" ? 0 : 1}`, "切换动态等响度变形...");
+$("swScene").onclick = () => runAction(`set_opt scene_auto ${curState.scene_auto === "1" ? 0 : 1}`, "切换音轨场景自适应...");
+$("swPosture").onclick = () => runAction(`set_opt posture_auto ${curState.posture_auto === "1" ? 0 : 1}`, "切换折叠姿态立体声...");
+$("swLe").onclick = () => runAction(`set_opt loudness_enh ${curState.loudness_enh === "1" ? 0 : 1}`, "切换额外响度增强...");
+$("swMbc").onclick = () => runAction(`set_opt mbc ${curState.mbc === "1" ? 0 : 1}`, "切换多段压缩...");
+$("swLim").onclick = () => runAction(`set_opt limiter ${curState.limiter === "1" ? 0 : 1}`, "切换防破音限幅...");
+$("swAutoSpk").onclick = () => runAction(`set_opt auto_speaker ${curState.auto_speaker === "1" ? 0 : 1}`, "更新通道策略...");
+$("swAutoStart").onclick = () => runAction(`set_opt autostart ${curState.autostart === "1" ? 0 : 1}`, "更新自启设置...");
+
+async function refreshLog() {
+  const raw = await execCmd(`sh ${CTL} log_ui`);
+  if (!raw) return;
+  const parts = raw.split("###DAEMON:");
+  const c = (parts[0] || "").replace(/^CTL:/, "").split("||").filter(Boolean).join("\n");
+  const d = (parts[1] || "").split("||").filter(Boolean).join("\n");
+  $("logBox").textContent = "=== 控制日志 ===\n" + (c || "(空)") + "\n\n=== DSP 守护进程日志 ===\n" + (d || "(空)");
+}
+$("btnLogRef").onclick = () => { toast("日志已刷新"); refreshLog(); };
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+refreshStatus();
+setInterval(refreshStatus, 2500);
+</script>
+</body>
+</html>
