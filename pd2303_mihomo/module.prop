@@ -1,6 +1,6 @@
 id=pd2303_mihomo
 name=PD2303 极简透明代理 (Mihomo)
-version=v1.3.2
-versionCode=132
-author=bleem (酷安 @skyfjn)
+version=v1.3.3
+versionCode=133
+author=PD2303 Custom
 description=PD2303 专属无感透明代理模块：原生 mihomo 内核、IPv6 防泄漏硬隔离 + DoT 853 拦截、动态 IMS 防误绕过、事件驱动 Netlink 瞬时切网自愈 (NetWatch)、FCM 直连优化、QUIC 双栈拦截、-500 OOM 保活与无线 ADB 保护。

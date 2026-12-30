@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ==============================================================================
-#  pd2303_charge · bin/charge_ctl.sh (v1.2.1)
+#  pd2303_charge · bin/charge_ctl.sh (v1.2.2)
 #  vivo X Fold3 (PD2303 / SM8550) 双态智能充电 + 单/双电芯通用自适应 & 三轨健康度引擎
 #
 #  核心设计原则：
@@ -1066,7 +1066,23 @@ get_latest_trace_chg_mah() {
   printf '%s' "$_lt_mah"
 }
 
+# 脱离调用方 App cgroup（避免从 WebUI 启动/重启后划掉 KernelSU 管理器被系统连带 SIGKILL）
+detach_app_cgroup() {
+  for _dcg in \
+    /sys/fs/cgroup/cgroup.procs \
+    /acct/cgroup.procs \
+    /dev/cpuctl/cgroup.procs \
+    /dev/cpuset/cgroup.procs \
+    /dev/blkio/cgroup.procs \
+    /dev/memcg/cgroup.procs \
+    /dev/freezer/cgroup.procs
+  do
+    [ -w "$_dcg" ] && printf '%s' "$$" > "$_dcg" 2>/dev/null
+  done
+}
+
 run_charge_daemon() {
+  detach_app_cgroup
   if ! acquire_lock_dir "$DAEMON_LOCK" "charge_ctl.sh daemon"; then
     exit 0
   fi
@@ -1693,7 +1709,7 @@ do_status_human() {
   _raw="$(do_status_ui)"
   eval "$(printf '%s' "$_raw" | sed 's/;;/\n/g' | grep -E '^[A-Z0-9_]+=' | sed 's/=/="/;s/$/"/')"
   echo "=============================================="
-  echo "  双态智能充电 & 三轨健康度 (pd2303_charge v1.2.1)"
+  echo "  双态智能充电 & 三轨健康度 (pd2303_charge v1.2.2)"
   echo "=============================================="
   echo "适配模式 : ${TIER:-monitor_only} | 电芯拓扑: ${TOPO:-single} | 机型: ${MODEL:--}"
   echo "运行模式 : ${MODE:-smart} | 守护 PID: ${DPID:-0} | 冲突: ${CONFLICT:-none}"
@@ -1741,7 +1757,7 @@ do_export_diag() {
   }
 
   {
-    echo "=== pd2303_charge v1.2.1 diagnostic snapshot ($_ts) ==="
+    echo "=== pd2303_charge v1.2.2 diagnostic snapshot ($_ts) ==="
     echo "--- status_human ---"
     do_status_human
     echo ""

@@ -339,7 +339,7 @@ body {
       <div style="min-width:0;">
         <div class="title" id="hdrTitle">X Fold3 双态智能充电</div>
         <div class="sub">
-          <span id="hdrSub">v1.2.1 · 拓扑探测中...</span>
+          <span id="hdrSub">v1.2.2 · 拓扑探测中...</span>
           <span id="demoChip" class="demo-chip">PC 演示</span>
         </div>
       </div>
@@ -808,7 +808,7 @@ function renderStatus(d) {
   else { $("statusPill").className = "pill warn"; $("statusText").textContent = PHASE_MAP[phase] || phase; }
 
   const tierTag = isFull ? "PD2303 双芯控温" : ((isDual ? "双芯" : "单芯") + " · 只读监测");
-  $("hdrSub").textContent = "v1.2.1 · " + tierTag + " · " + (d.DPID && d.DPID !== "0" ? ("PID " + d.DPID) : "0 常驻");
+  $("hdrSub").textContent = "v1.2.2 · " + tierTag + " · " + (d.DPID && d.DPID !== "0" ? ("PID " + d.DPID) : "0 常驻");
   $("daemonStat").textContent = (d.DPID && d.DPID !== "0") ? ("PID " + d.DPID) : "0 常驻";
   $("phaseStat").textContent = PHASE_MAP[phase] || phase;
   $("protoBadge").textContent = d.PROTO || (online ? "充电中" : "未插线");

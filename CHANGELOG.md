@@ -2,6 +2,13 @@
 
 本文件记录 `PD2303-KSU-Modules` 各模块的版本迭代与同步变更。
 
+## [2026-12-30.1]
+
+### 修复与加固（解决划掉 KernelSU 管理器导致后台守护被系统连带杀掉的问题）
+- **`pd2303_eq`** `v1.5.2` -> `v1.5.3`：启动 `EqDaemon`（`app_process64`）与免重启热部署脚本时主动脱离调用方 App cgroup（迁入 `/sys/fs/cgroup/cgroup.procs` 等根 cgroup），修复关闭/划掉 KernelSU 管理器后扬声器 EQ 自动退出并退回原厂直通的 Bug。
+- **`pd2303_charge`** `v1.2.1` -> `v1.2.2`：充电控温守护 `run_charge_daemon` 启动时主动脱离调用方 App cgroup，防止从 WebUI 启动/切换模式后划掉 KernelSU 导致守护被杀。
+- **`pd2303_mihomo`** `v1.3.2` -> `v1.3.3`：`mihomo` 内核 watchdog 与 `NetWatch` 守护启动时主动脱离调用方 App cgroup，防止从 WebUI 启动/重启后划掉 KernelSU 导致代理与切网自愈守护中断。
+
 ## [2026-12-30]
 
 ### 新增模块

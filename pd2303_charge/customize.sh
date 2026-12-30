@@ -1,9 +1,9 @@
 #!/system/bin/sh
-# customize.sh — KernelSU / APatch / Magisk 模块安装与免重启热部署脚本 (v1.2.1)
+# customize.sh — KernelSU / APatch / Magisk 模块安装与免重启热部署脚本 (v1.2.2)
 
 ui_print "============================================="
 ui_print "  双态智能充电 & 三轨健康度 (pd2303_charge)  "
-ui_print "  版本: v1.2.1 | PD2303 专精 + 通用机型自适应 "
+ui_print "  版本: v1.2.2 | PD2303 专精 + 通用机型自适应 "
 ui_print "============================================="
 
 MODEL="$(getprop ro.product.model 2>/dev/null)"

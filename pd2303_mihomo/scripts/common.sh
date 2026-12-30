@@ -275,3 +275,20 @@ release_lock() {
     rm -rf "$LOCKDIR" 2>/dev/null
   fi
 }
+
+
+# Detach target PID (default $$) from caller app cgroup so swiping away KernelSU Manager won't SIGKILL mihomo/netwatch
+detach_pid_from_app_cgroup() {
+  _dpid="${1:-$$}"
+  for _dcg in \
+    /sys/fs/cgroup/cgroup.procs \
+    /acct/cgroup.procs \
+    /dev/cpuctl/cgroup.procs \
+    /dev/cpuset/cgroup.procs \
+    /dev/blkio/cgroup.procs \
+    /dev/memcg/cgroup.procs \
+    /dev/freezer/cgroup.procs
+  do
+    [ -w "$_dcg" ] && printf '%s' "$_dpid" > "$_dcg" 2>/dev/null
+  done
+}

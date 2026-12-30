@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# PD2303 Mihomo NetWatch v1.3.2 — 事件驱动瞬时切网自愈 + 规则完整性巡检 + 低功耗守护
+# PD2303 Mihomo NetWatch v1.3.3 — 事件驱动瞬时切网自愈 + 规则完整性巡检 + 低功耗守护
 # 架构：
 # 1. Netlink 路由事件监听 (ip monitor route, 空闲 0% CPU)：Wi-Fi/5G 切换约 1.5s 内感知，
 #    立即检查当前活动接口是否误入 IMS 绕过列表，自动清 stale Hysteria2/QUIC 连接并重测延迟。
@@ -18,6 +18,7 @@ LAST_DEV_FILE="$RUNDIR/netwatch_last_dev"
 LAST_HEAL_FILE="$RUNDIR/netwatch_last_heal"
 
 ensure_dirs
+detach_pid_from_app_cgroup "$$"
 load_conf
 
 if [ -s "$NETWATCH_PID" ]; then

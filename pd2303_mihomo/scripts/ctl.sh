@@ -1,21 +1,5 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-# PD2303 Mihomo Control Plane v1.3.0 (CLI & KSU WebUI Backend)
+# PD2303 Mihomo Control Plane v1.3.3 (CLI & KSU WebUI Backend)
 # Strictly single-line output for all *_ui endpoints (ksu.exec safe)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -108,7 +92,11 @@ start_netwatch() {
   if [ -n "$(is_netwatch_alive)" ]; then
     return 0
   fi
-  nohup sh "$NETWATCH_SH" >/dev/null 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh "$NETWATCH_SH" </dev/null >/dev/null 2>&1 &
+  else
+    nohup sh "$NETWATCH_SH" </dev/null >/dev/null 2>&1 &
+  fi
   return 0
 }
 
@@ -313,6 +301,9 @@ do_start_unlocked() {
   _mpid_file="$RUNDIR/mihomo.pid"
   rm -f "$_mpid_file"
   nohup sh -c '
+    for _cg in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs /dev/memcg/cgroup.procs /dev/freezer/cgroup.procs; do
+      [ -w "$_cg" ] && printf "%s" "$$" > "$_cg" 2>/dev/null
+    done
     _bb="$1"; _gid="$2"; _bin="$3"; _dd="$4"; _cfg="$5"; _log="$6"
     _ui="$7"; _gc="$8"; _mem="$9"; _pf="${10}"; _sf="${11}"; _tp="${12}"; _cl="${13}"
     SAFE_PATHS="$_ui" GOGC="$_gc" GOMEMLIMIT="$_mem" TZ="Asia/Shanghai" \

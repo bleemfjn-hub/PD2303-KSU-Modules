@@ -25,9 +25,9 @@ vivo X Fold3（PD2303 / V2303A）KernelSU 运行时模块合集，覆盖调度�
 | 模块 | 版本 | 能力 | 边界 |
 |---|---:|---|---|
 | [`pd2303_smooth`](pd2303_smooth/) | v1.1.3 | `mem_qos` 降延迟、WALT 双向防错调度、12/16GB 自适应、充电感知高温柔化、四档切换 | 调度与内存；不含充电、音频、网络 |
-| [`pd2303_charge`](pd2303_charge/) | v1.2.1 | `USER_IBAT` 双态控温与通用自适应、三轨电池健康度、功率曲线/ETA/瓶颈诊断 | 充电子系统 |
-| [`pd2303_mihomo`](pd2303_mihomo/) | v1.3.2 | Mihomo TPROXY、IPv6 防泄漏、DoT 853 拦截、IMS 绕过、NetWatch、FCM 直连 | 网络规则（不含内核二进制） |
-| [`pd2303_eq`](pd2303_eq/) | v1.5.2 | 10 段 EQ、3 段 MBC、哈曼/Bose/B&W/索尼预设、双屏休眠、通话直通、夜间防炸耳 | 全局扬声器 AudioEffect |
+| [`pd2303_charge`](pd2303_charge/) | v1.2.2 | `USER_IBAT` 双态控温与通用自适应、三轨电池健康度、功率曲线/ETA/瓶颈诊断 | 充电子系统 |
+| [`pd2303_mihomo`](pd2303_mihomo/) | v1.3.3 | Mihomo TPROXY、IPv6 防泄漏、DoT 853 拦截、IMS 绕过、NetWatch、FCM 直连 | 网络规则（不含内核二进制） |
+| [`pd2303_eq`](pd2303_eq/) | v1.5.3 | 10 段 EQ、3 段 MBC、哈曼/Bose/B&W/索尼预设、双屏休眠、通话直通、夜间防炸耳 | 全局扬声器 AudioEffect |
 | [`pd2303_haptic`](pd2303_haptic/) | v1.4.1 | 241Hz 锁相 FIFO 波形整形与反相制动、类 Taptic Engine 触感、0 常驻热切与无损还原 | PM8550B / X-LRA 081524 触感子系统 |
 | [`pd2303_toolbox`](pd2303_toolbox/) | v1.2.6 | 无线电脑模式、FoldMultiTask、Spatial3D、4 小窗、亮度/睡眠屏、更新屏蔽、极轻护盘清理 | 系统增强单一入口（不含 vivo 闭源组件） |
 

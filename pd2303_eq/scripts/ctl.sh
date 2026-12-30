@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# PD2303 Speaker EQ Control Plane (CLI & KSU WebUI Backend v1.5.2)
+# PD2303 Speaker EQ Control Plane (CLI & KSU WebUI Backend v1.5.3)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MODDIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -107,11 +107,24 @@ do_start_unlocked() {
   trim_log "$DAEMON_LOG"
 
   if command -v setsid >/dev/null 2>&1; then
-    CLASSPATH="$DAEMON_JAR" setsid /system/bin/app_process64 -Xmx16m /system/bin com.pd2303.eq.EqDaemon </dev/null >> "$DAEMON_LOG" 2>&1 &
+    setsid /system/bin/sh -c '
+      for _cg in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs /dev/memcg/cgroup.procs /dev/freezer/cgroup.procs; do
+        [ -w "$_cg" ] && printf "%s" "$$" > "$_cg" 2>/dev/null
+      done
+      export CLASSPATH="$1"
+      exec /system/bin/app_process64 -Xmx16m /system/bin com.pd2303.eq.EqDaemon
+    ' _ "$DAEMON_JAR" </dev/null >> "$DAEMON_LOG" 2>&1 &
   else
-    CLASSPATH="$DAEMON_JAR" nohup /system/bin/app_process64 -Xmx16m /system/bin com.pd2303.eq.EqDaemon </dev/null >> "$DAEMON_LOG" 2>&1 &
+    nohup /system/bin/sh -c '
+      for _cg in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs /dev/memcg/cgroup.procs /dev/freezer/cgroup.procs; do
+        [ -w "$_cg" ] && printf "%s" "$$" > "$_cg" 2>/dev/null
+      done
+      export CLASSPATH="$1"
+      exec /system/bin/app_process64 -Xmx16m /system/bin com.pd2303.eq.EqDaemon
+    ' _ "$DAEMON_JAR" </dev/null >> "$DAEMON_LOG" 2>&1 &
   fi
   _pid=$!
+  detach_pid_from_app_cgroup "$_pid"
 
   _i=0
   while [ "$_i" -lt 30 ]; do
@@ -132,9 +145,10 @@ do_start_unlocked() {
     return 1
   fi
 
+  detach_pid_from_app_cgroup "$_pid"
   printf '%s' "$OOM_ADJ" > "/proc/$_pid/oom_score_adj" 2>/dev/null
   write_stamp "$_pid"
-  log_msg "START: EqDaemon v1.5.2 pid=$_pid preset=$PRESET as=$(get_audioserver_gen)"
+  log_msg "START: EqDaemon v1.5.3 pid=$_pid preset=$PRESET as=$(get_audioserver_gen)"
   echo "OK:started:$_pid"
   return 0
 }
@@ -470,7 +484,7 @@ cmd_status_human() {
   load_conf
   _pid="$(get_alive_pid)"
   echo "========================================"
-  echo "  PD2303 扬声器专属均衡器 (v1.5.2)"
+  echo "  PD2303 扬声器专属均衡器 (v1.5.3)"
   echo "========================================"
   if [ -n "$_pid" ]; then
     _oom="$(cat "/proc/$_pid/oom_score_adj" 2>/dev/null | tr -d '\r\n')"

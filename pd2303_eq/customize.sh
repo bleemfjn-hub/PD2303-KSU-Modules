@@ -1,9 +1,9 @@
 #!/system/bin/sh
-# customize.sh — KernelSU / Magisk 模块安装检查与免重启热部署脚本 (v1.5.2)
+# customize.sh — KernelSU / Magisk 模块安装检查与免重启热部署脚本 (v1.5.3)
 
 ui_print "============================================="
 ui_print "  PD2303 扬声器专属均衡器 (X Fold3 EQ)       "
-ui_print "  版本: v1.5.2 | 纯运行时 DSP | 零分区改动   "
+ui_print "  版本: v1.5.3 | 纯运行时 DSP | 零分区改动   "
 ui_print "============================================="
 
 MODEL="$(getprop ro.product.model 2>/dev/null)"
@@ -27,6 +27,9 @@ if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
   cat > "$_HOT_SH" <<'HOTEOF'
 #!/system/bin/sh
 PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:$PATH"
+for _dcg in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs /dev/memcg/cgroup.procs /dev/freezer/cgroup.procs; do
+  [ -w "$_dcg" ] && printf '%s' "$$" > "$_dcg" 2>/dev/null
+done
 MOD="/data/adb/modules/pd2303_eq"
 UPD="/data/adb/modules_update/pd2303_eq"
 CTL="$MOD/scripts/ctl.sh"
