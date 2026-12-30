@@ -1,20 +1,4 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 # pd2303_toolbox/bin/toolbox_ctl.sh - Single-line ;; encoded WebUI & CLI controller
 
 SCRIPT_DIR="${0%/*}"
@@ -532,7 +516,7 @@ do_status_ui() {
         "$_vg_swap" "$_vg_rss" "${_z_cap:-stopped}" "${_z_mod:-stopped}" "$_z_bad" \
         "$_dbx_24h" "$_a11y_bad" "$_ft_mnt" "$_ota_dis" "$(sanitize_val "$_cl_time")" "$_cl_mb" \
         "$(get_cfg pbr 1)" "$(get_cfg sleep_screen 1)" "$(get_cfg wp3d 1)" "$(get_cfg charge_eta 1)" \
-        "$(get_cfg multi4 1)" "$(get_cfg pcmode 0)" "$(get_cfg pc_freeform 1)" "$(get_cfg borderlight 0)" "$(get_cfg bt_noresample 0)" \
+        "$(get_cfg multi4 1)" "$(get_cfg pcmode 1)" "$(get_cfg pc_freeform 1)" "$(get_cfg borderlight 0)" "$(get_cfg bt_noresample 0)" \
         "$(get_cfg block_ota 1)" "$(get_cfg block_install_scan 1)" "$(get_cfg stop_zombies 1)" "$(get_cfg auto_clean 0)"
 }
 

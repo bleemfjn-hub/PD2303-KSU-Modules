@@ -1,25 +1,9 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-# customize.sh — KernelSU / Magisk 模块安装检查与免重启热部署脚本 (v1.5.1)
+# customize.sh — KernelSU / Magisk 模块安装检查与免重启热部署脚本 (v1.5.2)
 
 ui_print "============================================="
 ui_print "  PD2303 扬声器专属均衡器 (X Fold3 EQ)       "
-ui_print "  版本: v1.5.1 | 纯运行时 DSP | 零分区改动   "
+ui_print "  版本: v1.5.2 | 纯运行时 DSP | 零分区改动   "
 ui_print "============================================="
 
 MODEL="$(getprop ro.product.model 2>/dev/null)"

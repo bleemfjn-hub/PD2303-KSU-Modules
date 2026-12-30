@@ -1,26 +1,17 @@
-/*
- * Copyright (C) 2026 bleem (酷安 @skyfjn)
- * SPDX-License-Identifier: GPL-3.0-only
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3 of the License.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
 package com.pd2303.foldmultitask;
 
 import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.ContentObserver;
+import android.graphics.Point;
 import android.graphics.Rect;
+import android.provider.Settings;
 import android.util.SparseArray;
 
 import java.util.ArrayList;
@@ -35,7 +26,7 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * PD2303 (vivo X Fold3) Fold MultiTask Enabler v1.7.7.
+ * PD2303 (vivo X Fold3) Fold MultiTask Enabler v1.5.0.
  * Scope: android, com.android.systemui, com.bbk.launcher2
  */
 public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
@@ -45,6 +36,7 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
     private static final String CLS_HELPER = "com.android.wm.shell.vivomultitask.utils.VivoMultiTaskHelper";
     private static final String CLS_UI_UTIL = "com.android.wm.shell.vivomultitask.vivomultitaskui.VivoMultiTaskUiUtil";
     private static final String CLS_UI_MGR = "com.android.wm.shell.vivomultitask.VivoMultiTaskUiManager";
+    private static final String CLS_LOC_MGR = "com.android.wm.shell.vivomultitask.vivomultitaskui.VivoMultiTaskLocationManager";
     private static final String CLS_RECENT_CTRL = "com.android.wm.shell.recents.RecentTasksController";
     private static final String CLS_GESTURE_HELPER = "com.android.wm.shell.vivomultitask.VivoMultiTaskGestureHelper";
     private static final String CLS_RECENTS_VIEW = "com.vivo.recents.views.RecentsView";
@@ -64,6 +56,12 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
     private static volatile Object sCoordinator;
     private static volatile ArrayList<Integer> sPendingTaskIds;
     private static volatile long sCaptureTimeMs;
+    private static volatile boolean sConfigReceiverRegistered;
+    private static volatile boolean sHotRelayEnabled = true;
+    private static volatile boolean sOuterGestureEnabled = true;
+    private static volatile boolean sTopBottomPortraitEnabled = false;
+    private static volatile int sLeftScalePct = 100;
+    private static volatile int sTopScalePct = 108;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -146,7 +144,9 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
                     } catch (Throwable ignored) {
                     }
                     syncHelperFoldState(cl, foldedNow);
-                    XposedBridge.log(TAG + "coordinator constructed, synced folded=" + foldedNow);
+                    initSettingsAndObservers(cl, param.thisObject);
+                    XposedBridge.log(TAG + "coordinator constructed, synced folded=" + foldedNow
+                        + " topBottomPortrait=" + sTopBottomPortraitEnabled);
                 }
             });
         } catch (Throwable t) {
@@ -198,11 +198,11 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
                             Object coord = XposedHelpers.getObjectField(param.thisObject, "this$0");
                             sCoordinator = coord;
                             if (coord == null || param.args[0] == null) return;
-                            int stateId = (Integer) XposedHelpers.callMethod(param.args[0], "getIdentifier");
-                            boolean willFold = (stateId != 1 && stateId != 100);
+                            boolean willFold = isFoldedDeviceState(param.args[0]);
                             syncHelperFoldState(cl, willFold);
                             boolean wasFolded = XposedHelpers.getBooleanField(coord, "mIsFolded");
                             if (!willFold || wasFolded) return;
+                            if (!sHotRelayEnabled) return;
 
                             captureActiveTasksIfUnfolded(coord, cl);
                         } catch (Throwable t) {
@@ -231,6 +231,7 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
                             if (!isNarrowScreenConfig(cfg)) return;
                             boolean wasUnfolded = XposedHelpers.getBooleanField(param.thisObject, "mIsUnFolded");
                             if (!wasUnfolded) return;
+                            if (!sHotRelayEnabled) return;
 
                             long now = System.currentTimeMillis();
                             if (sPendingTaskIds != null && (now - sCaptureTimeMs) < CAPTURE_DEDUP_MS) {
@@ -280,6 +281,7 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
                         } catch (Throwable ignored) {
                         }
                         syncHelperFoldState(cl, folded);
+                        applyTopBottomUiFlags(cl, param.thisObject, sTopBottomPortraitEnabled);
                         syncMultiTaskBounds(cl, param.thisObject, newConfig);
 
                         if (!folded) {
@@ -419,12 +421,14 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
             XC_MethodHook bypassScope = new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sOuterGestureEnabled) return;
                     Integer d = sGestureFoldBypassDepth.get();
                     sGestureFoldBypassDepth.set((d == null ? 0 : d) + 1);
                 }
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
+                    if (!sOuterGestureEnabled) return;
                     Integer d = sGestureFoldBypassDepth.get();
                     int next = (d == null ? 0 : d) - 1;
                     sGestureFoldBypassDepth.set(next < 0 ? 0 : next);
@@ -433,6 +437,7 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
             XC_MethodHook downScope = new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sOuterGestureEnabled) return;
                     Integer d = sGestureFoldBypassDepth.get();
                     sGestureFoldBypassDepth.set((d == null ? 0 : d) + 1);
                     try {
@@ -446,6 +451,7 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
+                    if (!sOuterGestureEnabled) return;
                     Integer d = sGestureFoldBypassDepth.get();
                     int next = (d == null ? 0 : d) - 1;
                     sGestureFoldBypassDepth.set(next < 0 ? 0 : next);
@@ -489,6 +495,38 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log(TAG + "hook getTaskSnapshot err: " + t);
         }
+
+        // 9. Optional user-adjustable main window scale for outer screen Left-Right & Top-Bottom layouts
+        try {
+            Class<?> locMgrCls = XposedHelpers.findClass(CLS_LOC_MGR, cl);
+            XposedBridge.hookAllMethods(locMgrCls, "getMainTaskPointInfoLeftRight_phone", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getResult() == null || param.args == null || param.args.length < 3) return;
+                    boolean isPortrait = Boolean.TRUE.equals(param.args[1]);
+                    boolean isMinimize = Boolean.TRUE.equals(param.args[2]);
+                    if (!isPortrait || isMinimize) return;
+                    int pct = sLeftScalePct;
+                    if (pct <= 100) return;
+                    applyMainPointScale(cl, param.getResult(), pct, false);
+                }
+            });
+            XposedBridge.hookAllMethods(locMgrCls, "getMainTaskPointInfoTopBottom_Phone", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getResult() == null || param.args == null || param.args.length < 3) return;
+                    boolean isPortrait = Boolean.TRUE.equals(param.args[1]);
+                    boolean isMinimize = Boolean.TRUE.equals(param.args[2]);
+                    if (!isPortrait || isMinimize) return;
+                    int pct = sTopScalePct;
+                    if (pct <= 100) return;
+                    applyMainPointScale(cl, param.getResult(), pct, true);
+                }
+            });
+            XposedBridge.log(TAG + "systemui VivoMultiTaskLocationManager main-window scale hooked");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hook LocationManager scale err: " + t);
+        }
     }
 
     private void applyUiManagerFullCrop(ClassLoader cl, Object uiMgr, Rect bounds) {
@@ -530,8 +568,201 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
         }
     }
 
-    private void setTopBottomUiFlags(ClassLoader cl, Object coord, boolean topBottom) {
-        // Keep stock Left-Right layout; no-op
+    private void initSettingsAndObservers(final ClassLoader cl, final Object coord) {
+        try {
+            final Context ctx = (Context) XposedHelpers.getObjectField(coord, "mContext");
+            if (ctx == null) return;
+            final ContentResolver cr = ctx.getContentResolver();
+
+            try {
+                Settings.Secure.putLong(cr, SettingsActivity.KEY_HOOK_HEARTBEAT, System.currentTimeMillis());
+            } catch (Throwable ignored) {
+            }
+
+            sTopBottomPortraitEnabled = Settings.Secure.getInt(cr, SettingsActivity.KEY_TOP_BOTTOM_PORTRAIT, 0) == 1;
+            sHotRelayEnabled = Settings.Secure.getInt(cr, SettingsActivity.KEY_HOT_RELAY, 1) == 1;
+            sOuterGestureEnabled = Settings.Secure.getInt(cr, SettingsActivity.KEY_OUTER_GESTURE, 1) == 1;
+            sLeftScalePct = clampScalePct(Settings.Secure.getInt(cr, SettingsActivity.KEY_LEFT_SCALE_PCT, 100), 100, 112);
+            sTopScalePct = clampScalePct(Settings.Secure.getInt(cr, SettingsActivity.KEY_TOP_SCALE_PCT, 108), 100, 118);
+            applyTopBottomUiFlags(cl, coord, sTopBottomPortraitEnabled);
+
+            // Register native mTopBottomUIObserver on foldable devices too (stock only registers when IS_PHONE)
+            try {
+                Object obs = XposedHelpers.getObjectField(coord, "mTopBottomUIObserver");
+                if (obs instanceof ContentObserver) {
+                    cr.registerContentObserver(
+                        Settings.Secure.getUriFor(SettingsActivity.KEY_TOP_BOTTOM_PORTRAIT),
+                        false,
+                        (ContentObserver) obs
+                    );
+                }
+            } catch (Throwable ignored) {
+            }
+
+            if (!sConfigReceiverRegistered) {
+                sConfigReceiverRegistered = true;
+                IntentFilter filter = new IntentFilter();
+                filter.addAction("com.pd2303.foldmultitask.ACTION_UPDATE_CONFIG");
+                filter.addAction("com.xfold.atomicworkbench.ACTION_UPDATE_CONFIG");
+                BroadcastReceiver receiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent == null) return;
+                        String key = intent.getStringExtra(SettingsActivity.EXTRA_KEY);
+                        int val = intent.getIntExtra(SettingsActivity.EXTRA_VALUE, 0);
+                        if (key == null) return;
+                        try {
+                            Settings.Secure.putInt(cr, key, val);
+                        } catch (Throwable t) {
+                            XposedBridge.log(TAG + "put Secure " + key + " err: " + t);
+                        }
+                        if (SettingsActivity.KEY_TOP_BOTTOM_PORTRAIT.equals(key)) {
+                            sTopBottomPortraitEnabled = (val == 1);
+                            applyTopBottomUiFlags(cl, sCoordinator != null ? sCoordinator : coord, sTopBottomPortraitEnabled);
+                        } else if (SettingsActivity.KEY_HOT_RELAY.equals(key)) {
+                            sHotRelayEnabled = (val == 1);
+                        } else if (SettingsActivity.KEY_OUTER_GESTURE.equals(key)) {
+                            sOuterGestureEnabled = (val == 1);
+                        } else if (SettingsActivity.KEY_LEFT_SCALE_PCT.equals(key)) {
+                            sLeftScalePct = clampScalePct(val, 100, 112);
+                        } else if (SettingsActivity.KEY_TOP_SCALE_PCT.equals(key)) {
+                            sTopScalePct = clampScalePct(val, 100, 118);
+                        }
+                        XposedBridge.log(TAG + "config updated: " + key + "=" + val);
+                    }
+                };
+                try {
+                    // Context.RECEIVER_EXPORTED = 2 (Android 13+)
+                    ctx.registerReceiver(receiver, filter, 2);
+                } catch (Throwable t) {
+                    ctx.registerReceiver(receiver, filter);
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "initSettingsAndObservers err: " + t);
+        }
+    }
+
+    private int clampScalePct(int val, int min, int max) {
+        if (val < min) return min;
+        if (val > max) return max;
+        return val;
+    }
+
+    private void applyMainPointScale(ClassLoader cl, Object pointInfo, int scalePct, boolean isTopBottom) {
+        try {
+            Point lt = (Point) XposedHelpers.callMethod(pointInfo, "getPointLT");
+            Point rt = (Point) XposedHelpers.callMethod(pointInfo, "getPointRT");
+            Point rb = (Point) XposedHelpers.callMethod(pointInfo, "getPointRB");
+            Point lb = (Point) XposedHelpers.callMethod(pointInfo, "getPointLB");
+            if (lt == null || rt == null || rb == null || lb == null) return;
+
+            int left = lt.x;
+            int top = lt.y;
+            int right = rt.x;
+            int bottom = rb.y;
+            int w = right - left;
+            int h = bottom - top;
+            if (w <= 0 || h <= 0) return;
+
+            int sw = 0;
+            int sh = 0;
+            try {
+                Class<?> uiUtilCls = XposedHelpers.findClass(CLS_UI_UTIL, cl);
+                Rect disp = (Rect) XposedHelpers.callStaticMethod(uiUtilCls, "getVivoMultiTaskBound");
+                if (disp != null && disp.width() > 0 && disp.height() > 0) {
+                    sw = Math.min(disp.width(), disp.height());
+                    sh = Math.max(disp.width(), disp.height());
+                }
+            } catch (Throwable ignored) {
+            }
+            if (sw <= 0 || sh <= 0) {
+                sw = right + left;
+                sh = bottom + top;
+            }
+
+            float factor = scalePct / 100.0f;
+            int sideSafe = Math.max(12, sw / 45);
+            int bottomSafe = Math.max(24, sh / 48);
+            int topSafe = Math.max(48, sh / 18);
+
+            // Clamp factor so aspect ratio stays 100% preserved without clipping screen bounds
+            int maxW = isTopBottom ? (sw - sideSafe * 2) : (right - sideSafe);
+            int maxH = sh - topSafe - bottomSafe;
+            float maxFactorW = maxW > 0 ? ((float) maxW / (float) w) : factor;
+            float maxFactorH = maxH > 0 ? ((float) maxH / (float) h) : factor;
+            float f = Math.min(factor, Math.min(maxFactorW, maxFactorH));
+            if (f <= 1.001f) return;
+
+            int newW = Math.round(w * f);
+            int newH = Math.round(h * f);
+            int newLeft;
+            int newRight;
+            int newTop;
+            int newBottom;
+
+            if (isTopBottom) {
+                int cx = (left + right) / 2;
+                newLeft = cx - (newW / 2);
+                newRight = newLeft + newW;
+                if (newLeft < sideSafe) {
+                    newLeft = sideSafe;
+                    newRight = newLeft + newW;
+                }
+                if (newRight > sw - sideSafe) {
+                    newRight = sw - sideSafe;
+                    newLeft = newRight - newW;
+                }
+                // Bias expansion downward to reclaim bottom whitespace without covering top mini-windows
+                int dh = newH - h;
+                newBottom = bottom + Math.round(dh * 0.72f);
+                if (newBottom > sh - bottomSafe) {
+                    newBottom = sh - bottomSafe;
+                }
+                newTop = newBottom - newH;
+                if (newTop < topSafe) {
+                    newTop = topSafe;
+                    newBottom = newTop + newH;
+                }
+            } else {
+                // Anchor right edge and expand slightly downward to reduce bottom gap
+                newRight = right;
+                newLeft = newRight - newW;
+                int cy = (top + bottom) / 2;
+                int dh = newH - h;
+                newTop = cy - (newH / 2) + Math.round(dh * 0.2f);
+                newBottom = newTop + newH;
+                if (newBottom > sh - bottomSafe) {
+                    newBottom = sh - bottomSafe;
+                    newTop = newBottom - newH;
+                }
+                if (newTop < topSafe) {
+                    newTop = topSafe;
+                    newBottom = newTop + newH;
+                }
+            }
+
+            lt.set(newLeft, newTop);
+            rt.set(newRight, newTop);
+            rb.set(newRight, newBottom);
+            lb.set(newLeft, newBottom);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "applyMainPointScale err: " + t);
+        }
+    }
+
+    private void applyTopBottomUiFlags(ClassLoader cl, Object coord, boolean topBottomPortrait) {
+        try {
+            Class<?> uiUtilCls = XposedHelpers.findClass(CLS_UI_UTIL, cl);
+            XposedHelpers.setStaticBooleanField(uiUtilCls, "sIsUseTopBottomUIForPortrait", topBottomPortrait);
+        } catch (Throwable ignored) {
+        }
+        if (coord != null) {
+            try {
+                XposedHelpers.setBooleanField(coord, "mIsSupportTopBottomUI", true);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private void syncMultiTaskBounds(ClassLoader cl, Object coord, Configuration newConfig) {
@@ -768,15 +999,80 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
         }
     }
 
+    private boolean isFoldedDeviceState(Object deviceState) {
+        if (deviceState == null) return false;
+        try {
+            int stateId = (Integer) XposedHelpers.callMethod(deviceState, "getIdentifier");
+            if (stateId == 0) {
+                return true;
+            }
+            if (stateId == 1 || stateId == 2 || stateId == 3 || stateId == 100 || stateId == 101) {
+                return false;
+            }
+            try {
+                Object nameObj = XposedHelpers.callMethod(deviceState, "getName");
+                if (nameObj != null) {
+                    String name = nameObj.toString().toUpperCase();
+                    if ((name.contains("CLOSE") || name.contains("FOLD"))
+                            && !name.contains("UNFOLD") && !name.contains("OPEN") && !name.contains("HALF")) {
+                        return true;
+                    }
+                    if (name.contains("UNFOLD") || name.contains("OPEN") || name.contains("HALF")) {
+                        return false;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return isNarrowScreenConfig(null);
+        }
+    }
+
     private boolean isNarrowScreenConfig(Configuration cfg) {
         try {
             if (cfg == null) {
                 cfg = Resources.getSystem().getConfiguration();
             }
-            return cfg != null && cfg.smallestScreenWidthDp > 0 && cfg.smallestScreenWidthDp < 500;
+            if (cfg == null) {
+                return false;
+            }
+            try {
+                Object winCfg = XposedHelpers.getObjectField(cfg, "windowConfiguration");
+                Rect bounds = winCfg != null ? (Rect) XposedHelpers.callMethod(winCfg, "getBounds") : null;
+                if (bounds != null) {
+                    int w = bounds.width();
+                    int h = bounds.height();
+                    if (w > 0 && h > 0) {
+                        int longSide = Math.max(w, h);
+                        int shortSide = Math.min(w, h);
+                        // Outer screen is ~21:9 (ratio ~2.3), inner unfolded screen is near-square (~1.1-1.25).
+                        // Aspect ratio is immune to custom developer-options DPI / smallestScreenWidthDp overrides.
+                        return (longSide * 100) >= (shortSide * 155);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return cfg.smallestScreenWidthDp > 0 && cfg.smallestScreenWidthDp < 560;
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private boolean isSlideEnterGestureEnabled(Object navMode) {
+        if (navMode == null) return true;
+        String[] candidates = new String[] {
+            "mVivoMultiTaskSlideEnterGestureEnabled",
+            "mVivoMultiTashSlideEnterGestureEnabled"
+        };
+        for (String field : candidates) {
+            try {
+                return XposedHelpers.getBooleanField(navMode, field);
+            } catch (Throwable ignored) {
+            }
+        }
+        // If ROM renamed the field, don't silently block; fall through to touch-region check.
+        return true;
     }
 
     private void hookLauncher(ClassLoader cl) {
@@ -808,7 +1104,14 @@ public final class FoldMultiTaskHook implements IXposedHookLoadPackage {
                         return;
                     }
                     try {
-                        boolean enabled = XposedHelpers.getBooleanField(param.thisObject, "mVivoMultiTashSlideEnterGestureEnabled");
+                        try {
+                            Context navCtx = (Context) XposedHelpers.getObjectField(param.thisObject, "mContext");
+                            if (navCtx != null && Settings.Secure.getInt(navCtx.getContentResolver(), SettingsActivity.KEY_OUTER_GESTURE, 1) == 0) {
+                                return;
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        boolean enabled = isSlideEnterGestureEnabled(param.thisObject);
                         if (!enabled) return;
                         Object helper = XposedHelpers.getObjectField(param.thisObject, "mNavigationTouchRegionHelper");
                         if (helper != null && param.args != null && param.args.length > 0

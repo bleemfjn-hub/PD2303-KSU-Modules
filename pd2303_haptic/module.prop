@@ -1,0 +1,6 @@
+id=pd2303_haptic
+name=PD2303 线性马达果味触感调校
+version=v1.4.1
+versionCode=141
+author=bleem (酷安 @skyfjn)
+description=vivo X Fold3 (PD2303 / PM8550B / X-LRA 081524) 241Hz 锁相 FIFO 波形整形与反相制动调校，类苹果 Taptic Engine 清脆点按质感，0 常驻守护，免重启热切与一键无损还原。

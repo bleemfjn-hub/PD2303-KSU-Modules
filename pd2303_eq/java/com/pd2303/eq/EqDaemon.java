@@ -1,19 +1,3 @@
-/*
- * Copyright (C) 2026 bleem (酷安 @skyfjn)
- * SPDX-License-Identifier: GPL-3.0-only
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3 of the License.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
 package com.pd2303.eq;
 
 import android.media.audiofx.DynamicsProcessing;
@@ -40,7 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * PD2303 (vivo X Fold3) Speaker EQ Daemon v1.5.1
+ * PD2303 (vivo X Fold3) Speaker EQ Daemon v1.5.2
  *
  * Preserves 100% of original measured X Fold3 acoustic parameters (10-band EQ,
  * 3-band MBC, -0.8dB Limiter, ISO 226 dynamic loudness morph, scene & posture bias)
@@ -51,7 +35,7 @@ import java.util.regex.Pattern;
  *  4. Accurate effect_active reporting (never reports active when engine is in Error state)
  */
 public class EqDaemon {
-    private static final String VERSION = "v1.5.1";
+    private static final String VERSION = "v1.5.2";
     private static final String DATA_DIR = "/data/adb/pd2303_eq";
     private static final String CONF_PATH = "/data/adb/pd2303_eq/eq.conf";
     private static final String LOG_PATH = "/data/adb/pd2303_eq/logs/daemon.log";
@@ -61,7 +45,10 @@ public class EqDaemon {
     private static final String CTL_SCRIPT_PATH = "/data/adb/modules/pd2303_eq/scripts/ctl.sh";
     private static final long MAX_LOG_BYTES = 131072L;
 
+    private static final int STREAM_VOICE_CALL = 0;
+    private static final int STREAM_RING = 2;
     private static final int STREAM_MUSIC = 3;
+    private static final int DEVICE_OUT_EARPIECE = 1;
     private static final int DEVICE_OUT_SPEAKER = 2;
     private static final int EXTERNAL_MASK = 738623484;
 
@@ -116,6 +103,7 @@ public class EqDaemon {
     private static boolean cfgAutoSpeaker = true;
     private static boolean cfgMbc = true;
     private static boolean cfgLimiter = true;
+    private static boolean cfgNightMode = false;
     private static boolean cfgDynLoudness = true;
     private static boolean cfgSceneAuto = true;
     private static boolean cfgPostureAuto = true;
@@ -473,34 +461,42 @@ public class EqDaemon {
         }
     }
 
-    private static boolean isMusicStreamActive() {
+    private static boolean isStreamActive(int stream) {
         if (mIsStreamActive == null) {
-            return true;
+            return false;
         }
         try {
-            Object res = mIsStreamActive.invoke(null, STREAM_MUSIC, 0);
+            Object res = mIsStreamActive.invoke(null, stream, 0);
             if (res instanceof Boolean) {
                 return (Boolean) res;
             }
         } catch (Throwable ignored) {
         }
-        return true;
+        return false;
+    }
+
+    private static boolean isMusicStreamActive() {
+        if (mIsStreamActive == null) {
+            return true;
+        }
+        return isStreamActive(STREAM_MUSIC);
     }
 
     private static boolean isInCallOrRing() {
-        if (mGetPhoneState == null) {
-            return false;
-        }
-        try {
-            Object res = mGetPhoneState.invoke(null);
-            if (res instanceof Integer) {
-                int mode = (Integer) res;
-                // 1 = MODE_RINGTONE, 2 = MODE_IN_CALL, 3 = MODE_IN_COMMUNICATION
-                return mode == 1 || mode == 2 || mode == 3;
+        if (mGetPhoneState != null) {
+            try {
+                Object res = mGetPhoneState.invoke(null);
+                if (res instanceof Integer) {
+                    int mode = (Integer) res;
+                    // 1 = MODE_RINGTONE, 2 = MODE_IN_CALL, 3 = MODE_IN_COMMUNICATION
+                    if (mode == 1 || mode == 2 || mode == 3) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
-        return false;
+        return isStreamActive(STREAM_VOICE_CALL) || isStreamActive(STREAM_RING);
     }
 
     private static void detectVolMax() {
@@ -785,6 +781,9 @@ public class EqDaemon {
             if ((mask & EXTERNAL_MASK) != 0) {
                 return "external";
             }
+            if ((mask & DEVICE_OUT_EARPIECE) != 0 && (mask & DEVICE_OUT_SPEAKER) == 0) {
+                return "call";
+            }
             if ((mask & DEVICE_OUT_SPEAKER) != 0) {
                 return "speaker";
             }
@@ -917,17 +916,29 @@ public class EqDaemon {
                         if ((i == 2 || i == 3) && gain > 0.0f) {
                             gain *= bassScale;
                         }
+                        gain = softCapHighFreq(i, cfgBands[i], gain);
                         eq.setBand(i, new DynamicsProcessing.EqBand(true, EQ_CUTOFFS[i], clamp(gain, -12.0f, 12.0f)));
                     }
                     dp.setPreEqAllChannelsTo(eq);
 
-                    DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(true, cfgMbc, 3);
-                    mbc.setBand(0, new DynamicsProcessing.MbcBand(cfgMbc, MBC_CUTOFFS[0], 10.0f, 100.0f, 1.7f, -24.0f, 6.0f, -90.0f, 1.0f, 0.0f, 1.0f));
-                    mbc.setBand(1, new DynamicsProcessing.MbcBand(cfgMbc, MBC_CUTOFFS[1], 8.0f, 85.0f, 1.5f, -22.0f, 8.0f, -90.0f, 1.0f, 0.0f, 1.2f));
-                    mbc.setBand(2, new DynamicsProcessing.MbcBand(cfgMbc, MBC_CUTOFFS[2], 5.0f, 70.0f, 1.7f, -20.0f, 6.0f, -90.0f, 1.0f, 0.0f, 0.8f));
+                    boolean effMbc = cfgMbc || cfgNightMode;
+                    boolean effLim = cfgLimiter || cfgNightMode;
+                    DynamicsProcessing.Mbc mbc = new DynamicsProcessing.Mbc(true, effMbc, 3);
+                    if (cfgNightMode) {
+                        // Night DRC: strong peak taming + low-volume dialogue lift (350-3500Hz)
+                        mbc.setBand(0, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[0], 6.0f, 120.0f, 3.2f, -28.0f, 8.0f, -90.0f, 1.0f, 0.0f, 1.5f));
+                        mbc.setBand(1, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[1], 5.0f, 100.0f, 2.8f, -30.0f, 10.0f, -90.0f, 1.0f, 1.5f, 3.2f));
+                        mbc.setBand(2, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[2], 3.0f, 80.0f, 3.0f, -26.0f, 8.0f, -90.0f, 1.0f, 0.0f, 1.6f));
+                    } else {
+                        mbc.setBand(0, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[0], 10.0f, 100.0f, 1.7f, -24.0f, 6.0f, -90.0f, 1.0f, 0.0f, 1.0f));
+                        mbc.setBand(1, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[1], 8.0f, 85.0f, 1.5f, -22.0f, 8.0f, -90.0f, 1.0f, 0.0f, 1.2f));
+                        mbc.setBand(2, new DynamicsProcessing.MbcBand(effMbc, MBC_CUTOFFS[2], 5.0f, 70.0f, 1.7f, -20.0f, 6.0f, -90.0f, 1.0f, 0.0f, 0.8f));
+                    }
                     dp.setMbcAllChannelsTo(mbc);
 
-                    dp.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, cfgLimiter, 0, 1.0f, 80.0f, 10.0f, -0.8f, 0.0f));
+                    float limThresh = cfgNightMode ? -1.5f : -0.8f;
+                    float limRel = cfgNightMode ? 100.0f : 80.0f;
+                    dp.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, effLim, 0, 1.0f, limRel, 10.0f, limThresh, 0.0f));
                     dp.setEnabled(true);
                 }
                 lastDynGain = dynGainDb;
@@ -955,6 +966,7 @@ public class EqDaemon {
                         if (postureBias != null) {
                             gain += postureBias[idx];
                         }
+                        gain = softCapHighFreq(idx, cfgBands[idx], gain);
                         eqFallback.setBandLevel(b, (short) clamp(gain * 100.0f, range[0], range[1]));
                     }
                     eqFallback.setEnabled(true);
@@ -1030,6 +1042,7 @@ public class EqDaemon {
                     case "AUTO_SPEAKER": cfgAutoSpeaker = "1".equals(v); break;
                     case "MBC_ENABLED": cfgMbc = "1".equals(v); break;
                     case "LIMITER_ENABLED": cfgLimiter = "1".equals(v); break;
+                    case "NIGHT_MODE": cfgNightMode = "1".equals(v); break;
                     case "DYN_LOUDNESS": cfgDynLoudness = "1".equals(v); break;
                     case "SCENE_AUTO": cfgSceneAuto = "1".equals(v); break;
                     case "POSTURE_AUTO": cfgPostureAuto = "1".equals(v); break;
@@ -1169,6 +1182,14 @@ public class EqDaemon {
         } catch (Throwable ignored) {
             return def;
         }
+    }
+
+    private static float softCapHighFreq(int bandIdx, float baseGain, float stackedGain) {
+        if (bandIdx >= 6 && stackedGain > 4.5f) {
+            float capped = Math.min(5.5f, 4.5f + ((stackedGain - 4.5f) * 0.35f));
+            return Math.max(baseGain, capped);
+        }
+        return stackedGain;
     }
 
     private static float clamp(float v, float lo, float hi) {

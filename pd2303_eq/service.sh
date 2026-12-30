@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# PD2303 Speaker EQ KernelSU service.sh (soft-reboot & system_server service gate, v1.5.1)
+# PD2303 Speaker EQ KernelSU service.sh (soft-reboot & system_server service gate, v1.5.2)
 MODDIR="${0%/*}"
 . "$MODDIR/scripts/common.sh"
 

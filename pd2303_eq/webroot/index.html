@@ -168,7 +168,7 @@ body {
 .btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
 
 .seg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
-@media (min-width: 680px) { .seg-grid { grid-template-columns: repeat(5, 1fr); } }
+@media (min-width: 680px) { .seg-grid { grid-template-columns: repeat(4, 1fr); } }
 .p-btn {
   border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
   border-radius: var(--radius-md); padding: 10px 11px; text-align: left; cursor: pointer;
@@ -180,7 +180,7 @@ body {
 .p-btn.active { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 .p-btn.active span { color: var(--accent-fg); opacity: 0.85; }
 .p-btn.flat-wide { grid-column: span 2; }
-@media (min-width: 680px) { .p-btn.flat-wide { grid-column: span 1; } }
+@media (min-width: 680px) { .p-btn.flat-wide { grid-column: span 4; } }
 
 .eq-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .eq-row { display: grid; grid-template-columns: 56px 1fr 58px; align-items: center; gap: 10px; }
@@ -244,7 +244,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; marg
       <div style="min-width:0">
         <div class="title">PD2303 扬声器专属均衡器</div>
         <div class="sub">
-          <span id="subVer">X Fold3 实测调音 v1.5.1 · 软重启全自动自愈 + 双屏休眠</span>
+          <span id="subVer">X Fold3 实测调音 v1.5.2 · 软重启全自动自愈 + 双屏休眠</span>
           <span class="demo-chip" id="demoChip">预览模式</span>
         </div>
       </div>
@@ -290,12 +290,16 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; marg
       </div>
 
       <div class="tile span-4">
-        <div class="t-head"><span>X Fold3 实测声学预设（v1.5.1）</span><span class="tag ok" id="presetTag">--</span></div>
+        <div class="t-head"><span>X Fold3 实测声学预设（v1.5.2）</span><span class="tag ok" id="presetTag">--</span></div>
         <div class="seg-grid">
           <button class="p-btn" data-p="xfold3_natural"><b>实测均衡（默认）</b><span>+4~6dB 甜点 · 饱满自然不突兀</span></button>
           <button class="p-btn" data-p="xfold3_warm"><b>影院厚重</b><span>适度补中低频厚度 · 看剧有氛围</span></button>
           <button class="p-btn" data-p="xfold3_vocal"><b>清晰人声</b><span>1-4kHz 提亮 · 播客/视频对白通透</span></button>
           <button class="p-btn" data-p="xfold3_bright"><b>通透明亮</b><span>抬升 4-16kHz 细节与立体空气感</span></button>
+          <button class="p-btn" data-p="harman"><b>哈曼卡顿风</b><span>经典微 V · 饱满通透带空气感</span></button>
+          <button class="p-btn" data-p="bose"><b>Bose 暖厚风</b><span>中低频丰满 · 柔和高频耐听不累</span></button>
+          <button class="p-btn" data-p="bw"><b>宝华韦健 (B&amp;W)</b><span>清澈高解析 · 低频收紧泛音精致</span></button>
+          <button class="p-btn" data-p="sony"><b>索尼人声风</b><span>润泽偏暖 · 人声靠前流行百搭</span></button>
           <button class="p-btn flat-wide" data-p="flat"><b>原厂直通（AB对比）</b><span>全部归零并关闭自适应与压限</span></button>
         </div>
       </div>
@@ -306,6 +310,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; marg
           <div class="sw-row">
             <div><div class="sw-t">ISO 226 动态等响度变形（推荐）</div><div class="sw-s">低音量同步微抬低频与人声曲线并补 +2.5dB，高音量平滑退坡</div></div>
             <div class="sw on" id="swDyn"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">夜间防炸耳（小音量对白托底）</div><div class="sw-s">强动态压缩：轻声人声与细节清晰托起，突发爆炸/广告瞬间压平</div></div>
+            <div class="sw" id="swNight"></div>
           </div>
           <div class="sw-row">
             <div><div class="sw-t">真实音轨场景自适应（推荐）</div><div class="sw-s">优先锁定后台播放中的 media_session，再回退前台 App 自动微调</div></div>
@@ -378,7 +386,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; marg
     </div>
   </div>
 
-  <div class="foot"><span>PD2303 专属定制 · X Fold3 实测调音 v1.5.1</span><span id="footMeta">音轨自适应 · 双屏休眠</span><button class="author-link" id="btnCoolapk" type="button">酷安 @skyfjn ↗</button><button class="author-link" id="btnGithub" type="button" title="https://github.com/bleemfjn-hub/PD2303-KSU-Modules"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub 开源 ↗</button></div>
+  <div class="foot"><span>PD2303 专属定制 · X Fold3 实测调音 v1.5.2</span><span id="footMeta">音轨自适应 · 双屏休眠</span><button class="author-link" id="btnCoolapk" type="button">酷安 @skyfjn ↗</button><button class="author-link" id="btnGithub" type="button" title="https://github.com/bleemfjn-hub/PD2303-KSU-Modules"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub 开源 ↗</button></div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -387,7 +395,8 @@ const CTL = "/data/adb/modules/pd2303_eq/scripts/ctl.sh";
 const FREQS = ["31Hz","62Hz","125Hz","250Hz","500Hz","1kHz","2kHz","4kHz","8kHz","16kHz"];
 const PRESET_NAMES = {
   xfold3_natural: "实测均衡", xfold3_warm: "影院厚重", xfold3_vocal: "清晰人声",
-  xfold3_bright: "通透明亮", flat: "原厂直通", custom: "自定义"
+  xfold3_bright: "通透明亮", harman: "哈曼卡顿风", bose: "Bose 暖厚风",
+  bw: "宝华韦健风", sony: "索尼人声风", flat: "原厂直通", custom: "自定义"
 };
 const SCENE_NAMES = {
   music: "音乐纯净", vocal: "人声增强", cinema: "影院氛围", default: "默认基准"
@@ -410,9 +419,10 @@ let statusInFlight = false;
 let dragging = false;
 let pushTimer = null;
 let eqPushPending = false;
+let eqPushSeq = 0;
 let curBands = [-6.0,-3.5,2.0,4.0,3.0,-0.5,0.0,1.5,2.5,2.0];
 let curState = {
-  running: "0", mbc: "1", limiter: "1", dyn_loudness: "1", scene_auto: "1", posture_auto: "1",
+  running: "0", mbc: "1", limiter: "1", night_mode: "0", dyn_loudness: "1", scene_auto: "1", posture_auto: "1",
   loudness_enh: "0", loudness_mb: "100", auto_speaker: "1", autostart: "1",
   preset: "xfold3_natural", input_gain: "1.0", scene: "default", posture: "folded"
 };
@@ -425,7 +435,7 @@ function fmtDb(v) { const n = parseFloat(v || 0); return (n > 0 ? "+" : "") + n.
 function fmtMb(v) { const n = parseFloat(v || 0) / 100.0; return (n > 0 ? "+" : "") + n.toFixed(1) + " dB"; }
 
 function execCmd(cmd, timeoutMs = 12000) {
-  if (IS_DEMO) return Promise.resolve("running=1;;pid=14653;;rss_mb=15.0;;engine=DynamicsProcessing;;route=speaker;;effect_active=1;;enabled=1;;auto_speaker=1;;autostart=1;;mbc=1;;limiter=1;;dyn_loudness=1;;scene_auto=1;;posture_auto=1;;loudness_enh=0;;loudness_mb=100;;preset=xfold3_natural;;input_gain=1.0;;bands=-6.0,-3.5,2.0,4.0,3.0,-0.5,0.0,1.5,2.5,2.0;;vol_idx=45;;vol_max=150;;dyn_gain=2.5;;morph=1.00;;eff_loudness_mb=0;;le_ready=1;;scene=music;;scene_src=media;;app_pkg=com.netease.cloudmusic;;posture=unfolded_land;;rot=90;;screen_on=1;;playing=1;;power_mode=active;;err=");
+  if (IS_DEMO) return Promise.resolve("running=1;;pid=14653;;rss_mb=15.0;;engine=DynamicsProcessing;;route=speaker;;effect_active=1;;enabled=1;;auto_speaker=1;;autostart=1;;mbc=1;;limiter=1;;night_mode=0;;dyn_loudness=1;;scene_auto=1;;posture_auto=1;;loudness_enh=0;;loudness_mb=100;;preset=xfold3_natural;;input_gain=1.0;;bands=-6.0,-3.5,2.0,4.0,3.0,-0.5,0.0,1.5,2.5,2.0;;vol_idx=45;;vol_max=150;;dyn_gain=2.5;;morph=1.00;;eff_loudness_mb=0;;le_ready=1;;scene=music;;scene_src=media;;app_pkg=com.netease.cloudmusic;;posture=unfolded_land;;rot=90;;screen_on=1;;playing=1;;power_mode=active;;err=");
   return new Promise(resolve => {
     try {
       if (ksu.exec.length >= 3) {
@@ -536,6 +546,7 @@ $("slLe").onchange = () => { dragging = false; schedulePushEq(true); };
 
 function schedulePushEq(immediate = false) {
   eqPushPending = true;
+  const seq = ++eqPushSeq;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
     const csv = curBands.map(v => v.toFixed(1)).join(",");
@@ -545,6 +556,7 @@ function schedulePushEq(immediate = false) {
     const lmb = String(Math.round(parseFloat($("slLe").value || "0")));
     try {
       const out = await execCmd(`sh ${CTL} set_eq '${csv}' '${ig}' ${mbc} ${lim} '${lmb}'`);
+      if (seq !== eqPushSeq) return;
       const line = (out || "").trim().split("\n").pop() || "";
       if (line.startsWith("ERR:")) {
         toast("保存失败: " + line.slice(4));
@@ -553,7 +565,7 @@ function schedulePushEq(immediate = false) {
         document.querySelectorAll(".p-btn").forEach(b => b.classList.remove("active"));
       }
     } finally {
-      eqPushPending = false;
+      if (seq === eqPushSeq) eqPushPending = false;
     }
   }, immediate ? 10 : 120);
 }
@@ -610,7 +622,7 @@ function render(d) {
     $("routeTitle").textContent = "蓝牙 / 有线耳机";
     $("routeSub").textContent = d.auto_speaker === "1" ? "已自动旁路，不干扰耳机音质" : "当前强制开启均衡器";
   } else if (d.route === "speaker") {
-    rt.textContent = "外放生效"; rt.className = "tag ok";
+    rt.textContent = d.night_mode === "1" ? "外放·防炸耳" : "外放生效"; rt.className = "tag ok";
     $("routeTitle").textContent = "内置外放扬声器";
     $("routeSub").textContent = `${d.engine} · ${pmName} · ${d.rss_mb} MB · PID ${d.pid}`;
   } else {
@@ -643,6 +655,7 @@ function render(d) {
   document.querySelectorAll(".p-btn").forEach(b => b.classList.toggle("active", b.dataset.p === d.preset));
 
   $("swDyn").classList.toggle("on", d.dyn_loudness === "1");
+  $("swNight").classList.toggle("on", d.night_mode === "1");
   $("swScene").classList.toggle("on", d.scene_auto === "1");
   $("swPosture").classList.toggle("on", d.posture_auto === "1");
   $("swLe").classList.toggle("on", d.loudness_enh === "1");
@@ -678,6 +691,10 @@ async function refreshStatus() {
 
 async function runAction(args, msg) {
   if (busy) return;
+  eqPushSeq++;
+  clearTimeout(pushTimer);
+  eqPushPending = false;
+  dragging = false;
   busy = true;
   if (msg) toast(msg);
   const out = await execCmd(`sh ${CTL} ${args}`);
@@ -697,6 +714,7 @@ document.querySelectorAll(".p-btn").forEach(b => {
   b.onclick = () => runAction(`apply_preset ${b.dataset.p}`, "正在切换预设...");
 });
 $("swDyn").onclick = () => runAction(`set_opt dyn_loudness ${curState.dyn_loudness === "1" ? 0 : 1}`, "切换动态等响度变形...");
+$("swNight").onclick = () => runAction(`set_opt night_mode ${curState.night_mode === "1" ? 0 : 1}`, "切换夜间防炸耳...");
 $("swScene").onclick = () => runAction(`set_opt scene_auto ${curState.scene_auto === "1" ? 0 : 1}`, "切换音轨场景自适应...");
 $("swPosture").onclick = () => runAction(`set_opt posture_auto ${curState.posture_auto === "1" ? 0 : 1}`, "切换折叠姿态立体声...");
 $("swLe").onclick = () => runAction(`set_opt loudness_enh ${curState.loudness_enh === "1" ? 0 : 1}`, "切换额外响度增强...");

@@ -1,21 +1,5 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-# PD2303 Speaker EQ Control Plane (CLI & KSU WebUI Backend v1.5.0)
+# PD2303 Speaker EQ Control Plane (CLI & KSU WebUI Backend v1.5.2)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MODDIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -95,6 +79,11 @@ do_stop_unlocked() {
 
 do_start_unlocked() {
   load_conf
+  if [ "$OOM_ADJ" = "-500" ]; then
+    OOM_ADJ="-1000"
+    save_conf
+    log_msg "MIGRATE: upgraded legacy OOM_ADJ -500 -> -1000"
+  fi
   if [ ! -f "$DAEMON_JAR" ]; then
     log_msg "ERR: daemon jar missing: $DAEMON_JAR"
     echo "ERR:jar_missing"
@@ -107,6 +96,7 @@ do_start_unlocked() {
     # Also verify engine is not stuck in Error state
     _eng="$(read_state_key engine)"
     if [ "$_eng" != "Error" ]; then
+      printf '%s' "$OOM_ADJ" > "/proc/$_alive/oom_score_adj" 2>/dev/null
       echo "OK:already_running:$_alive"
       return 0
     fi
@@ -144,7 +134,7 @@ do_start_unlocked() {
 
   printf '%s' "$OOM_ADJ" > "/proc/$_pid/oom_score_adj" 2>/dev/null
   write_stamp "$_pid"
-  log_msg "START: EqDaemon v1.5.1 pid=$_pid preset=$PRESET as=$(get_audioserver_gen)"
+  log_msg "START: EqDaemon v1.5.2 pid=$_pid preset=$PRESET as=$(get_audioserver_gen)"
   echo "OK:started:$_pid"
   return 0
 }
@@ -248,12 +238,61 @@ cmd_apply_preset() {
       LOUDNESS_ENH=0
       LOUDNESS_MB="100"
       ;;
+    harman)
+      PRESET="harman"
+      BANDS="-6.0,-3.5,3.0,4.5,3.0,-1.0,0.5,2.2,3.5,3.0"
+      INPUT_GAIN="1.0"
+      MBC_ENABLED=1
+      LIMITER_ENABLED=1
+      DYN_LOUDNESS=1
+      SCENE_AUTO=1
+      POSTURE_AUTO=1
+      LOUDNESS_ENH=0
+      LOUDNESS_MB="100"
+      ;;
+    bose)
+      PRESET="bose"
+      BANDS="-5.0,-3.0,3.5,5.0,3.2,0.0,0.0,0.5,1.0,-0.5"
+      INPUT_GAIN="0.5"
+      MBC_ENABLED=1
+      LIMITER_ENABLED=1
+      DYN_LOUDNESS=1
+      SCENE_AUTO=1
+      POSTURE_AUTO=1
+      LOUDNESS_ENH=0
+      LOUDNESS_MB="100"
+      ;;
+    bw)
+      PRESET="bw"
+      BANDS="-6.5,-4.5,1.0,3.0,2.0,-0.5,1.0,2.2,3.8,3.5"
+      INPUT_GAIN="1.5"
+      MBC_ENABLED=1
+      LIMITER_ENABLED=1
+      DYN_LOUDNESS=1
+      SCENE_AUTO=1
+      POSTURE_AUTO=1
+      LOUDNESS_ENH=0
+      LOUDNESS_MB="100"
+      ;;
+    sony)
+      PRESET="sony"
+      BANDS="-6.0,-3.5,2.0,3.5,3.0,0.5,1.5,2.0,1.5,2.0"
+      INPUT_GAIN="1.0"
+      MBC_ENABLED=1
+      LIMITER_ENABLED=1
+      DYN_LOUDNESS=1
+      SCENE_AUTO=1
+      POSTURE_AUTO=1
+      LOUDNESS_ENH=0
+      LOUDNESS_MB="100"
+      ;;
     flat)
       PRESET="flat"
       BANDS="0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0"
       INPUT_GAIN="0.0"
       MBC_ENABLED=0
       LIMITER_ENABLED=0
+      NIGHT_MODE=0
       DYN_LOUDNESS=0
       SCENE_AUTO=0
       POSTURE_AUTO=0
@@ -269,6 +308,9 @@ cmd_apply_preset() {
   esac
   ENABLED=1
   save_conf
+  if [ "$PRESET" != "flat" ] && [ -z "$(get_alive_pid)" ]; then
+    do_start_unlocked >/dev/null 2>&1
+  fi
   release_lock
   trap - EXIT INT TERM
   log_msg "PRESET: applied $PRESET"
@@ -317,6 +359,7 @@ cmd_set_opt() {
     autostart) [ "$_v" = "1" ] && AUTO_START=1 || AUTO_START=0 ;;
     mbc) [ "$_v" = "1" ] && MBC_ENABLED=1 || MBC_ENABLED=0 ;;
     limiter) [ "$_v" = "1" ] && LIMITER_ENABLED=1 || LIMITER_ENABLED=0 ;;
+    night_mode) [ "$_v" = "1" ] && NIGHT_MODE=1 || NIGHT_MODE=0 ;;
     dyn_loudness) [ "$_v" = "1" ] && DYN_LOUDNESS=1 || DYN_LOUDNESS=0 ;;
     scene_auto) [ "$_v" = "1" ] && SCENE_AUTO=1 || SCENE_AUTO=0 ;;
     posture_auto) [ "$_v" = "1" ] && POSTURE_AUTO=1 || POSTURE_AUTO=0 ;;
@@ -413,9 +456,9 @@ cmd_status_ui() {
     [ -z "$_power_mode" ] && _power_mode="idle"
   fi
 
-  printf 'running=%s;;pid=%s;;rss_mb=%s;;engine=%s;;route=%s;;effect_active=%s;;enabled=%s;;auto_speaker=%s;;autostart=%s;;mbc=%s;;limiter=%s;;dyn_loudness=%s;;scene_auto=%s;;posture_auto=%s;;loudness_enh=%s;;loudness_mb=%s;;preset=%s;;input_gain=%s;;bands=%s;;vol_idx=%s;;vol_max=%s;;dyn_gain=%s;;morph=%s;;eff_loudness_mb=%s;;le_ready=%s;;scene=%s;;scene_src=%s;;app_pkg=%s;;posture=%s;;rot=%s;;screen_on=%s;;playing=%s;;power_mode=%s;;err=%s\n' \
+  printf 'running=%s;;pid=%s;;rss_mb=%s;;engine=%s;;route=%s;;effect_active=%s;;enabled=%s;;auto_speaker=%s;;autostart=%s;;mbc=%s;;limiter=%s;;night_mode=%s;;dyn_loudness=%s;;scene_auto=%s;;posture_auto=%s;;loudness_enh=%s;;loudness_mb=%s;;preset=%s;;input_gain=%s;;bands=%s;;vol_idx=%s;;vol_max=%s;;dyn_gain=%s;;morph=%s;;eff_loudness_mb=%s;;le_ready=%s;;scene=%s;;scene_src=%s;;app_pkg=%s;;posture=%s;;rot=%s;;screen_on=%s;;playing=%s;;power_mode=%s;;err=%s\n' \
     "$_running" "${_pid:-0}" "$_rss_mb" "$_engine" "$_route" "$_active" \
-    "$ENABLED" "$AUTO_SPEAKER" "$AUTO_START" "$MBC_ENABLED" "$LIMITER_ENABLED" \
+    "$ENABLED" "$AUTO_SPEAKER" "$AUTO_START" "$MBC_ENABLED" "$LIMITER_ENABLED" "$NIGHT_MODE" \
     "$DYN_LOUDNESS" "$SCENE_AUTO" "$POSTURE_AUTO" "$LOUDNESS_ENH" "$LOUDNESS_MB" \
     "$PRESET" "$INPUT_GAIN" "$BANDS" \
     "$_vol_idx" "$_vol_max" "$_dyn_gain" "$_morph" "$_eff_lmb" "$_le_ready" \
@@ -427,10 +470,11 @@ cmd_status_human() {
   load_conf
   _pid="$(get_alive_pid)"
   echo "========================================"
-  echo "  PD2303 扬声器专属均衡器 (v1.5.1)"
+  echo "  PD2303 扬声器专属均衡器 (v1.5.2)"
   echo "========================================"
   if [ -n "$_pid" ]; then
-    echo "运行状态 : 运行中 (PID=$_pid)"
+    _oom="$(cat "/proc/$_pid/oom_score_adj" 2>/dev/null | tr -d '\r\n')"
+    echo "运行状态 : 运行中 (PID=$_pid, OOM=${_oom:-?})"
     echo "音频引擎 : $(read_state_key engine)"
     echo "通道状态 : $(read_state_key route) (effect_active=$(read_state_key effect_active))"
     echo "节能状态 : $(read_state_key power_mode) (screen=$(read_state_key screen_on), playing=$(read_state_key playing))"

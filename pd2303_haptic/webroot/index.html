@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>PD2303 线性马达果味触感调校</title>
+<style>
+:root {
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --sub: #ecedf6;
+  --text: #131526;
+  --muted: #646982;
+  --border: rgba(18, 20, 38, 0.08);
+  --border-strong: rgba(18, 20, 38, 0.14);
+  --accent: #4338ca;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(67, 56, 202, 0.10);
+
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.11);
+  --term-bg: #11131e;
+  --term-text: #d5d9ee;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0b10;
+    --card: #131520;
+    --sub: #1b1e2e;
+    --text: #eef0fa;
+    --muted: #8890ac;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --accent: #818cf8;
+    --accent-fg: #0d0e1a;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.15);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251, 191, 36, 0.16);
+    --err: #f87171;
+    --err-soft: rgba(248, 113, 113, 0.15);
+    --term-bg: #0d0f18;
+    --term-text: #c8cee6;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.topbar {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 13px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-ic svg { width: 20px; height: 20px; }
+.title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.3px; }
+.sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.demo-chip { display: none; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
+.demo-chip.show { display: inline-flex; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--sub); color: var(--muted);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.err { background: var(--err-soft); color: var(--err); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; position: relative; }
+.pill.ok .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: currentColor; opacity: 0.35; animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse { 0% { transform: scale(0.75); opacity: 0.55; } 75%, 100% { transform: scale(1.9); opacity: 0; } }
+
+.tabs {
+  position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20;
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 4px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.tab-btn {
+  border: none; background: transparent; color: var(--muted); font-family: inherit;
+  font-size: 13px; font-weight: 600; padding: 8px; border-radius: 11px; cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), color 0.18s, transform 0.12s;
+}
+.tab-btn:active { transform: scale(0.97); }
+.tab-btn.active { background: var(--accent); color: var(--accent-fg); }
+
+.tab-panel { display: none; flex-direction: column; gap: 10px; }
+.tab-panel.active { display: flex; }
+
+.bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  padding: 14px 15px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+}
+.span-2 { grid-column: span 2; }
+.span-4 { grid-column: span 2; }
+@media (min-width: 680px) {
+  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .span-2 { grid-column: span 2; }
+  .span-4 { grid-column: span 4; }
+}
+
+.t-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.t-sub { font-size: 11px; color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-num { font-size: 19px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.25; margin-top: 6px; }
+.mini-val { font-size: 15.5px; font-weight: 800; letter-spacing: -0.2px; margin: 6px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 7px; font-size: 11px; font-weight: 600; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.err { background: var(--err-soft); color: var(--err); }
+.tag.mut { background: var(--sub); color: var(--muted); }
+
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 9px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.btn.danger { background: var(--err-soft); color: var(--err); border-color: transparent; }
+.btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 9px; }
+
+.seg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (min-width: 680px) { .seg-grid { grid-template-columns: repeat(4, 1fr); } }
+.p-btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 10px 11px; text-align: left; cursor: pointer;
+  transition: transform 0.12s, background-color 0.18s;
+}
+.p-btn:active { transform: scale(0.97); }
+.p-btn b { display: block; font-size: 13px; font-weight: 700; }
+.p-btn span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+.p-btn.active { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.p-btn.active span { color: var(--accent-fg); opacity: 0.85; }
+
+.vib-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (min-width: 680px) { .vib-grid { grid-template-columns: repeat(4, 1fr); } }
+.v-btn {
+  border: 1px solid var(--border); background: var(--sub); color: var(--text); font-family: inherit;
+  border-radius: var(--radius-md); padding: 10px; text-align: center; cursor: pointer;
+  transition: transform 0.12s;
+}
+.v-btn:active { transform: scale(0.96); }
+.v-btn b { display: block; font-size: 12.5px; font-weight: 700; }
+.v-btn span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+.wave-wrap {
+  margin-top: 10px; background: var(--sub); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 10px 10px 6px; overflow: hidden;
+}
+.wave-svg { width: 100%; height: 146px; display: block; }
+.wave-svg text { font-family: inherit; fill: var(--muted); font-size: 9.5px; font-weight: 600; }
+.legend { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; color: var(--muted); }
+.lg-item { display: inline-flex; align-items: center; gap: 5px; }
+.lg-line { width: 14px; height: 2.5px; border-radius: 2px; display: inline-block; }
+
+.sl-list { display: flex; flex-direction: column; gap: 11px; margin-top: 10px; }
+.sl-row { display: grid; grid-template-columns: 78px 1fr 62px; align-items: center; gap: 10px; }
+.sl-l { font-size: 12px; font-weight: 600; color: var(--muted); }
+.sl-v { font-size: 12px; font-weight: 700; text-align: right; color: var(--accent); }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 22px; margin: 0; }
+
+.sw-list { display: flex; flex-direction: column; margin-top: 4px; }
+.sw-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.sw-row:last-child { border-bottom: none; padding-bottom: 2px; }
+.sw-t { font-size: 13.5px; font-weight: 600; }
+.sw-s { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.sw {
+  width: 44px; height: 25px; border-radius: 999px; background: var(--sub); border: 1px solid var(--border-strong);
+  position: relative; cursor: pointer; flex-shrink: 0; transition: background-color 0.2s var(--ease-out);
+}
+.sw::after {
+  content: ""; position: absolute; width: 19px; height: 19px; border-radius: 50%; background: var(--card);
+  top: 2px; left: 2px; box-shadow: 0 1px 3px rgba(0,0,0,0.22); transition: transform 0.2s var(--ease-out);
+}
+.sw.on { background: var(--accent); border-color: transparent; }
+.sw.on::after { transform: translateX(19px); background: #fff; }
+
+.kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (min-width: 680px) { .kv-grid { grid-template-columns: repeat(4, 1fr); } }
+.kv-box { background: var(--sub); border-radius: var(--radius-md); padding: 9px 10px; }
+.kv-k { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.kv-v { font-size: 13.5px; font-weight: 700; margin-top: 3px; }
+
+.logbox {
+  background: var(--term-bg); color: var(--term-text); border-radius: var(--radius-md);
+  padding: 11px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow-y: auto; margin-top: 10px; line-height: 1.5;
+}
+
+.foot {
+  display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 8px;
+  padding: 6px 4px 4px; text-align: center; font-size: 11px; color: var(--muted);
+}
+.author-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 11px;
+  cursor: pointer; border: none; font-family: inherit; transition: transform 0.12s;
+}
+.author-link:active { transform: scale(0.95); }
+.author-link svg { width: 12px; height: 12px; flex-shrink: 0; }
+
+.toast {
+  position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(14px); background: var(--text); color: var(--bg);
+  padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: 0.2s var(--ease-out); z-index: 99; white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12h3l2.5-7 3 14 3-10 2.5 5 2-2h4"/>
+        </svg>
+      </div>
+      <div style="min-width:0">
+        <div class="title">PD2303 线性马达果味触感</div>
+        <div class="sub">
+          <span>X Fold3 · PM8550B 241Hz 锁相 FIFO · 0 常驻守护</span>
+          <span class="demo-chip" id="demoChip">预览模式</span>
+        </div>
+      </div>
+    </div>
+    <div class="pill ok" id="statusPill"><span class="dot"></span><span id="statusText">检测中</span></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="home">总览</button>
+    <button class="tab-btn" data-tab="tune">精调示波</button>
+    <button class="tab-btn" data-tab="diag">诊断日志</button>
+  </div>
+
+  <!-- TAB 1: HOME -->
+  <div class="tab-panel active" id="panel-home">
+    <div class="bento">
+      <div class="tile span-2">
+        <div class="t-head"><span>当前触感方案</span><span class="tag ok" id="tProfileTag">清脆果味</span></div>
+        <div class="hero-num" id="heroTitle">清脆果味（推荐）</div>
+        <div class="t-sub num" id="heroSub" style="margin-top:3px">241Hz 精确锁相 · 0 后台常驻 · 免重启热切</div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnAbCompare">⚡ A/B 瞬时盲测</button>
+          <button class="btn danger" id="btnRevert">一键无损还原</button>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>马达硬件</span><span class="tag ok" id="tBaseTag">基线封存</span></div>
+        <div class="mini-val num" id="mHwType">X-LRA 081524</div>
+        <div class="t-sub num" id="mHwDriver">PM8550B · 0 常驻</div>
+      </div>
+
+      <div class="tile">
+        <div class="t-head"><span>实测谐振</span><span class="tag mut">安全健康</span></div>
+        <div class="mini-val num" id="mF0">241.0 Hz</div>
+        <div class="t-sub num" id="mRes">阻抗 9.50 Ω · ≤9000mV</div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>四档手感预设</span><span class="t-sub">仅重塑 effect1~8 短交互 · 保留来电/游戏震感</span></div>
+        <div class="seg-grid">
+          <button class="p-btn" data-p="crisp_apple"><b>瞬态果味 · 推荐</b><span>1ms 即达满峰值 · 零延迟极跟手</span></button>
+          <button class="p-btn" data-p="soft_fine"><b>静谧轻柔</b><span>7600mV · 零延迟轻巧低声噪</span></button>
+          <button class="p-btn" data-p="punchy_tight"><b>澎湃劲道</b><span>9000mV 满幅前置爆发 · 拳拳到肉</span></button>
+          <button class="p-btn" data-p="stock"><b>原厂还原</b><span>100% 从只读基线无损恢复</span></button>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>实时手感试震台</span><span class="t-sub">USAGE_TOUCH 真实日常力度</span></div>
+        <div class="vib-grid">
+          <button class="v-btn" data-v="tick"><b>轻点 TICK</b><span>effect2 · 微交互</span></button>
+          <button class="v-btn" data-v="nav"><b>返回手势</b><span>effect1 · 导航确认</span></button>
+          <button class="v-btn" data-v="kbd"><b>键盘 3 连打</b><span>effect3 · 测连打粘连</span></button>
+          <button class="v-btn" data-v="heavy"><b>重按菜单</b><span>effect4 · 层次确认</span></button>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>系统触感与分场景开关</span><span class="t-sub">关闭场景自动还原原厂波形</span></div>
+        <div class="sl-list" style="margin-bottom:6px">
+          <div class="sl-row">
+            <div class="sl-l">系统无级强度</div>
+            <input type="range" id="slStepless" min="20" max="255" step="1" value="123">
+            <div class="sl-v num" id="valStepless">48%</div>
+          </div>
+        </div>
+        <div class="sw-list">
+          <div class="sw-row">
+            <div><div class="sw-t">键盘打字优化 (effect3)</div><div class="sw-s">极短脉冲 + 强刹车，专治快打发糊粘连</div></div>
+            <div class="sw on" id="swKbd"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">返回与导航手势优化 (effect1)</div><div class="sw-s">保留实体确认“笃”感，利落收尾无余震</div></div>
+            <div class="sw on" id="swNav"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">系统轻点与重按优化 (effect2, 4~8)</div><div class="sw-s">分层微动质感，保留轻重交互层次感</div></div>
+            <div class="sw on" id="swSys"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">PM8550B 硬件闭环刹车</div><div class="sw-s">close-loop-brake 硬件反电动势辅助制动</div></div>
+            <div class="sw on" id="swHwBrake"></div>
+          </div>
+          <div class="sw-row">
+            <div><div class="sw-t">开机自动生效</div><div class="sw-s">开机一次性写入后即刻退出，0 后台驻留</div></div>
+            <div class="sw on" id="swAuto"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: TUNE & SCOPE -->
+  <div class="tab-panel" id="panel-tune">
+    <div class="bento">
+      <div class="tile span-4">
+        <div class="t-head"><span>241Hz FIFO 波形示波器 (effect2 轻点)</span><span class="tag ok num" id="scopeStat">10.7ms → 5.4ms</span></div>
+        <div class="wave-wrap">
+          <svg class="wave-svg" id="waveSvg" viewBox="0 0 360 146" preserveAspectRatio="none"></svg>
+          <div class="legend">
+            <span class="lg-item"><i class="lg-line" style="background:var(--muted);opacity:0.55"></i>原厂波形 (249 采样 · 慢起振长拖尾)</span>
+            <span class="lg-item"><i class="lg-line" style="background:var(--accent)"></i>当前调校 (陡峭起振 + 180° 反相刹车)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head"><span>苹果质感专家微调</span><span class="t-sub">硬锁安全上限 ≤ 9000 mV · 实时锁相合成</span></div>
+        <div class="sl-list">
+          <div class="sl-row">
+            <div class="sl-l">主脉冲饱满度</div>
+            <input type="range" id="slSharp" min="65" max="120" step="5" value="100">
+            <div class="sl-v num" id="valSharp">100%</div>
+          </div>
+          <div class="sl-row">
+            <div class="sl-l">同频柔刹阻尼</div>
+            <input type="range" id="slBrake" min="10" max="40" step="2" value="22">
+            <div class="sl-v num" id="valBrake">22%</div>
+          </div>
+          <div class="sl-row">
+            <div class="sl-l">安全电压</div>
+            <input type="range" id="slVmax" min="5800" max="9000" step="200" value="8200">
+            <div class="sl-v num" id="valVmax">8200 mV</div>
+          </div>
+        </div>
+        <div class="btn-row" style="grid-template-columns:1fr 1fr 1fr">
+          <button class="btn primary" id="btnApplyCustom">应用精调</button>
+          <button class="btn" id="btnTuneTest">试震轻点</button>
+          <button class="btn" id="btnTuneReset">恢复果味</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: DIAG & LOG -->
+  <div class="tab-panel" id="panel-diag">
+    <div class="bento">
+      <div class="tile span-4">
+        <div class="t-head"><span>内核节点实测回读</span><button class="btn sm" id="btnDiagRef">刷新状态</button></div>
+        <div class="kv-grid">
+          <div class="kv-box"><div class="kv-k">返回 effect1</div><div class="kv-v num" id="dE1">--</div></div>
+          <div class="kv-box"><div class="kv-k">轻点 effect2</div><div class="kv-v num" id="dE2">--</div></div>
+          <div class="kv-box"><div class="kv-k">键盘 effect3</div><div class="kv-v num" id="dE3">--</div></div>
+          <div class="kv-box"><div class="kv-k">重按 effect4</div><div class="kv-v num" id="dE4">--</div></div>
+          <div class="kv-box"><div class="kv-k">基准 Vmax</div><div class="kv-v num" id="dVmax">--</div></div>
+          <div class="kv-box"><div class="kv-k">闭环刹车</div><div class="kv-v num" id="dBrk">--</div></div>
+          <div class="kv-box"><div class="kv-k">自动谐振</div><div class="kv-v num" id="dAr">--</div></div>
+          <div class="kv-box"><div class="kv-k">常驻进程</div><div class="kv-v num" id="dDaemon">0</div></div>
+        </div>
+      </div>
+
+      <div class="tile span-4">
+        <div class="t-head">
+          <span>运行日志（/data/adb/pd2303_haptic/logs/haptic.log · ≤64KB 轮转）</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn sm" id="btnLogClear">清空</button>
+            <button class="btn sm" id="btnLogRef">刷新</button>
+          </div>
+        </div>
+        <div class="logbox" id="logBox">点击刷新读取日志...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>PD2303 线性马达果味触感 v1.4.1</span>
+    <button class="author-link" id="btnCoolapk">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.5-4 12.5-4 14 0"/></svg>
+      酷安 @skyfjn
+    </button>
+    <button class="author-link" id="btnGithub">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.16c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      GitHub 开源仓库
+    </button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const CTL = "/data/adb/modules/pd2303_haptic/scripts/ctl.sh";
+const IS_DEMO = typeof ksu === "undefined" || !ksu || typeof ksu.exec !== "function";
+if (IS_DEMO) $("demoChip").classList.add("show");
+
+const PROFILE_NAMES = {
+  crisp_apple: "静谧果味（推荐）",
+  soft_fine: "超静音轻柔",
+  punchy_tight: "扎实机械",
+  stock: "原厂还原",
+  custom: "专家自定义精调"
+};
+
+// 真机实测 effect2 原厂波形（采样降采样到 63 点用于 SVG 灰虚线对比，完整时长 249 采样 = 10.7ms）
+const STOCK_E2_PREVIEW = [0,1,2,4,6,11,18,27,37,47,56,63,66,65,60,51,36,25,11,-3,-19,-34,-50,-64,-77,-87,-94,-97,-94,-88,-77,-64,-47,-28,-7,14,36,57,76,94,108,118,125,127,120,109,94,75,52,28,2,-25,-50,-72,-92,-108,-119,-125,-127,-124,-117,-105,-90,-72,-52,-30,-8,13,34,52,67,80,88,92,90,83,74,62,48,32,16,0,-16,-30,-44,-55,-63,-71,-75,-76,-75,-71,-65,-58,-50,-41,-32,-24,-16,-9,-4,0,4,7,8,9,10,9,8,7,5,4,3,2,1,1];
+
+let busy = false;
+let inFlight = false;
+let dragging = false;
+let curState = {
+  profile: "crisp_apple", hw_type: "X-LRA 081524", f0_hz: "240.9", res_ohm: "9.500",
+  base_ok: "1", daemons: "0", hw_brake: "1", sc_kbd: "1", sc_nav: "1", sc_sys: "1",
+  autostart: "1", stepless: "123", sharp: "100", brake_pct: "45", vmax: "8600",
+  e1_len: "129", e2_len: "128", e3_len: "127", e4_len: "130", e2_vmax: "8600", e2_brk: "0", e2_ar: "0"
+};
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2400);
+}
+
+function execCmd(cmd, timeoutMs = 10000) {
+  if (IS_DEMO) {
+    return Promise.resolve("profile=crisp_apple;;hw_type=X-LRA 081524;;f0_hz=240.9;;res_ohm=9.500;;base_ok=1;;daemons=0;;hw_brake=1;;sc_kbd=1;;sc_nav=1;;sc_sys=1;;autostart=1;;stepless=123;;sharp=100;;brake_pct=45;;vmax=8600;;e1_len=129;;e2_len=128;;e3_len=127;;e4_len=130;;e2_vmax=8600;;e2_brk=0;;e2_ar=0");
+  }
+  return new Promise(resolve => {
+    try {
+      if (ksu.exec.length >= 3) {
+        const cb = "__hp_cb_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; delete window[cb]; resolve(""); } }, timeoutMs);
+        window[cb] = (errno, stdout) => {
+          if (done) return; done = true; clearTimeout(timer); delete window[cb];
+          resolve(typeof stdout === "string" ? stdout : "");
+        };
+        const r = ksu.exec(cmd, "{}", cb);
+        if (typeof r === "string" && r.length > 0 && !done) { done = true; clearTimeout(timer); delete window[cb]; resolve(r); }
+        return;
+      }
+      const r = ksu.exec(cmd);
+      if (typeof r === "string") return resolve(r);
+      if (r && typeof r.then === "function") return r.then(x => resolve(typeof x === "string" ? x : (x && x.stdout) || "")).catch(() => resolve(""));
+      resolve("");
+    } catch (e) { resolve(""); }
+  });
+}
+
+function parseKV(raw) {
+  const m = {};
+  if (!raw) return m;
+  raw.trim().split(";;").forEach(p => { const i = p.indexOf("="); if (i > 0) m[p.slice(0, i)] = p.slice(i + 1); });
+  return m;
+}
+
+// v1.3.0 深邃静音果味合成器（216Hz 低沉实心基频 + C2平滑高斯起振 + 同频柔刹，彻底消灭高频咔哒声）
+function synthWave(T, amp, attack, brakeRatio) {
+  const nMain = Math.round(T);
+  const nBrake = Math.round(T * 0.48);
+  const arr = [];
+  for (let i = 0; i < nMain; i++) {
+    let env = 1.0;
+    if (i < attack) {
+      const u = i / attack;
+      env = Math.pow(0.5 * (1 - Math.cos(Math.PI * u)), 1.25);
+    } else if (i > nMain - 20) {
+      const u = (nMain - i) / 20.0;
+      env = 0.65 + 0.35 * (0.5 * (1 - Math.cos(Math.PI * u)));
+    }
+    const v = Math.max(-127, Math.min(127, Math.round(amp * env * Math.sin(2 * Math.PI * i / T))));
+    arr.push(v);
+  }
+  if (brakeRatio > 0.01 && nBrake > 0) {
+    for (let j = 0; j < nBrake; j++) {
+      const u = (j + 1) / (nBrake + 1);
+      const bell = Math.pow(Math.sin(Math.PI * u), 1.8);
+      const v = Math.max(-127, Math.min(127, Math.round(-amp * brakeRatio * bell)));
+      arr.push(v);
+    }
+  }
+  arr.push(0);
+  return arr;
+}
+
+function renderWaveScope() {
+  const svg = $("waveSvg");
+  if (!svg) return;
+  const ampPct = parseInt($("slSharp").value, 10) / 100.0;
+  const brakeRatio = parseInt($("slBrake").value, 10) / 100.0;
+  const vmax = parseInt($("slVmax").value, 10);
+  const ampScale = vmax / 9000.0;
+
+  const wave = synthWave(107.5, Math.round(92 * ampPct * ampScale), 18, brakeRatio);
+  const msCur = (wave.length * 0.043).toFixed(1);
+  const cutPct = Math.max(0, Math.round((1 - wave.length / 249) * 100));
+  $("scopeStat").textContent = `216Hz 低沉静音 · ${msCur}ms (减尾 ${cutPct}%)`;
+
+  const W = 360, H = 146, padL = 26, padR = 10, padT = 14, padB = 20;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxSamples = 250;
+  const yOf = v => padT + ((127 - Math.max(-127, Math.min(127, v))) / 254) * plotH;
+  const xOf = idx => padL + (Math.min(maxSamples, idx) / maxSamples) * plotW;
+
+  // 原厂曲线（虚线）
+  let dStock = "";
+  STOCK_E2_PREVIEW.forEach((v, i) => {
+    const x = xOf((i / (STOCK_E2_PREVIEW.length - 1)) * 249).toFixed(1);
+    const y = yOf(v).toFixed(1);
+    dStock += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+  });
+
+  // 调校曲线（实线，尾部归零延伸到 249）
+  let dCur = "";
+  for (let i = 0; i < wave.length; i += 2) {
+    const x = xOf(i).toFixed(1);
+    const y = yOf(wave[i]).toFixed(1);
+    dCur += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+  }
+  const endX = xOf(wave.length).toFixed(1);
+  const y0 = yOf(0).toFixed(1);
+  dCur += ` L ${endX} ${y0} L ${xOf(249).toFixed(1)} ${y0}`;
+
+  let h = `<line x1="${padL}" y1="${y0}" x2="${W - padR}" y2="${y0}" stroke="var(--border-strong)" stroke-width="1"/>`;
+  [127, 0, -127].forEach(v => {
+    const y = yOf(v).toFixed(1);
+    h += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-width="0.7"/>`;
+    h += `<text x="${padL - 4}" y="${(parseFloat(y) + 3).toFixed(1)}" text-anchor="end">${v === 0 ? '0' : (v > 0 ? '+1' : '-1')}</text>`;
+  });
+  [0, 3, 6, 9, 11].forEach(ms => {
+    const x = xOf(ms / 0.043).toFixed(1);
+    h += `<text x="${x}" y="${H - 4}" text-anchor="middle">${ms}ms</text>`;
+  });
+  h += `<path d="${dStock}" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.55"/>`;
+  h += `<path d="${dCur}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  svg.innerHTML = h;
+}
+
+function fmtMs(len) {
+  const n = parseInt(len || "0", 10);
+  if (!n) return "--";
+  return `${(n * 0.043).toFixed(1)} ms (${n})`;
+}
+
+function render(d) {
+  if (!d || !d.profile) return;
+  curState = d;
+  const isStock = d.profile === "stock";
+  const pill = $("statusPill");
+  pill.className = "pill " + (isStock ? "warn" : "ok");
+  $("statusText").textContent = isStock ? "原厂模式" : "清脆生效·0常驻";
+
+  $("tProfileTag").textContent = isStock ? "原厂" : "调校中";
+  $("tProfileTag").className = "tag " + (isStock ? "mut" : "ok");
+  $("heroTitle").textContent = PROFILE_NAMES[d.profile] || d.profile;
+  $("heroSub").textContent = `基准 ${d.e2_vmax}mV · 轻点 ${fmtMs(d.e2_len)} · 键盘 ${fmtMs(d.e3_len)}`;
+
+  $("mHwType").textContent = d.hw_type || "X-LRA 081524";
+  $("mHwDriver").textContent = `PM8550B · 常驻进程 ${d.daemons || 0}`;
+  $("tBaseTag").textContent = d.base_ok === "1" ? "基线封存" : "待封存";
+  $("tBaseTag").className = "tag " + (d.base_ok === "1" ? "ok" : "warn");
+  $("mF0").textContent = (d.f0_hz || "241") + " Hz";
+  $("mRes").textContent = `阻抗 ${d.res_ohm || "9.5"} Ω · 上限 9000mV`;
+
+  document.querySelectorAll(".p-btn").forEach(b => b.classList.toggle("active", b.dataset.p === d.profile));
+
+  $("swKbd").classList.toggle("on", d.sc_kbd === "1");
+  $("swNav").classList.toggle("on", d.sc_nav === "1");
+  $("swSys").classList.toggle("on", d.sc_sys === "1");
+  $("swHwBrake").classList.toggle("on", d.hw_brake === "1");
+  $("swAuto").classList.toggle("on", d.autostart === "1");
+
+  if (!dragging) {
+    const st = parseInt(d.stepless || "123", 10);
+    $("slStepless").value = st;
+    $("valStepless").textContent = Math.round((st / 255) * 100) + "%";
+
+    const sh = parseInt(d.sharp || "100", 10);
+    const br = parseInt(d.brake_pct || "22", 10);
+    const vm = parseInt(d.vmax || "8200", 10);
+    $("slSharp").value = Math.max(65, Math.min(120, sh));
+    $("valSharp").textContent = $("slSharp").value + "%";
+    $("slBrake").value = Math.max(10, Math.min(40, br));
+    $("valBrake").textContent = $("slBrake").value + "%";
+    $("slVmax").value = Math.max(5800, Math.min(9000, vm));
+    $("valVmax").textContent = $("slVmax").value + " mV";
+    renderWaveScope();
+  }
+
+  $("dE1").textContent = fmtMs(d.e1_len);
+  $("dE2").textContent = fmtMs(d.e2_len);
+  $("dE3").textContent = fmtMs(d.e3_len);
+  $("dE4").textContent = fmtMs(d.e4_len);
+  $("dVmax").textContent = (d.e2_vmax || "8600") + " mV";
+  $("dBrk").textContent = isStock ? "原厂关闭" : (d.e2_brk === "1" ? "硬件闭环+FIFO" : "FIFO 反相制动");
+  $("dAr").textContent = d.e2_ar === "0" ? "0 (FIFO安全)" : d.e2_ar;
+  $("dDaemon").textContent = d.daemons || "0";
+}
+
+async function refreshStatus() {
+  if (document.hidden || busy || inFlight || dragging) return;
+  inFlight = true;
+  try { render(parseKV(await execCmd(`sh ${CTL} status_ui`))); }
+  finally { inFlight = false; }
+}
+
+async function runAction(args, msg, vibAfter = false) {
+  if (busy) return;
+  busy = true;
+  if (msg) toast(msg);
+  const out = await execCmd(`sh ${CTL} ${args}`);
+  busy = false;
+  const line = (out || "").trim().split("\n").pop() || "";
+  if (line.startsWith("OK:")) {
+    toast("已热生效");
+    if (vibAfter) execCmd(`sh ${CTL} test_vib tick`);
+  } else if (line.startsWith("ERR:")) {
+    toast("失败: " + line.slice(4));
+  }
+  await refreshStatus();
+}
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    const tab = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tab));
+    if (tab === "tune") renderWaveScope();
+    if (tab === "diag") { refreshStatus(); refreshLog(); }
+  };
+});
+
+document.querySelectorAll(".p-btn").forEach(b => {
+  b.onclick = () => runAction(`apply ${b.dataset.p}`, "正在热切换档位...", true);
+});
+document.querySelectorAll(".v-btn").forEach(b => {
+  b.onclick = async () => {
+    toast("试震触发...");
+    await execCmd(`sh ${CTL} test_vib ${b.dataset.v}`);
+  };
+});
+
+$("btnAbCompare").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  toast("第1震：原厂拖尾 → 第2震：当前调校");
+  await execCmd(`sh ${CTL} test_vib ab_compare`);
+  busy = false;
+};
+$("btnRevert").onclick = () => runAction("revert", "正在一键无损还原原厂...", true);
+
+$("swKbd").onclick = () => runAction(`set_opt sc_kbd ${curState.sc_kbd === "1" ? 0 : 1}`, "更新键盘场景...");
+$("swNav").onclick = () => runAction(`set_opt sc_nav ${curState.sc_nav === "1" ? 0 : 1}`, "更新返回手势场景...");
+$("swSys").onclick = () => runAction(`set_opt sc_sys ${curState.sc_sys === "1" ? 0 : 1}`, "更新系统点按场景...");
+$("swHwBrake").onclick = () => runAction(`set_opt hw_brake ${curState.hw_brake === "1" ? 0 : 1}`, "切换硬件闭环刹车...", true);
+$("swAuto").onclick = () => runAction(`set_opt autostart ${curState.autostart === "1" ? 0 : 1}`, "更新开机自启...");
+
+$("slStepless").oninput = () => {
+  dragging = true;
+  $("valStepless").textContent = Math.round((parseInt($("slStepless").value, 10) / 255) * 100) + "%";
+};
+$("slStepless").onchange = () => {
+  dragging = false;
+  runAction(`set_opt stepless ${$("slStepless").value}`, "同步系统触感强度...", true);
+};
+
+$("slSharp").oninput = () => { dragging = true; $("valSharp").textContent = $("slSharp").value + "%"; renderWaveScope(); };
+$("slBrake").oninput = () => { dragging = true; $("valBrake").textContent = $("slBrake").value + "%"; renderWaveScope(); };
+$("slVmax").oninput = () => { dragging = true; $("valVmax").textContent = $("slVmax").value + " mV"; renderWaveScope(); };
+["slSharp", "slBrake", "slVmax"].forEach(id => { $(id).onchange = () => { dragging = false; }; });
+
+$("btnApplyCustom").onclick = async () => {
+  const sh = parseInt($("slSharp").value, 10);
+  const br = parseInt($("slBrake").value, 10);
+  const vm = parseInt($("slVmax").value, 10);
+  const ampMul = sh / 100.0;
+  const bRatio = br / 100.0;
+  // 为 effect1~8 生成 216Hz 深邃静音果味波形（含键盘力度拉齐）
+  const specs = [
+    [107.5,  98, 20], [107.5,  92, 18], [107.5,  84, 18], [108.5, 106, 20],
+    [108.5, 108, 20], [106.5,  74, 18], [108.5, 106, 20], [107.5,  90, 18]
+  ];
+  const waves = specs.map(([T, baseAmp, atk]) => synthWave(T, Math.min(124, Math.round(baseAmp * ampMul)), atk, bRatio).join(" "));
+  const payload = waves.join("|");
+  await runAction(`apply_custom ${sh} ${br} ${vm} '${payload}'`, "正在写入 216Hz 低噪精调波形...", true);
+};
+$("btnTuneTest").onclick = () => execCmd(`sh ${CTL} test_vib tick`);
+$("btnTuneReset").onclick = () => runAction("apply crisp_apple", "恢复清脆果味推荐...", true);
+
+async function refreshLog() {
+  const raw = await execCmd(`sh ${CTL} log_ui`);
+  if (!raw) return;
+  $("logBox").textContent = raw.trim().split("||").filter(Boolean).join("\n") || "(暂无日志)";
+}
+$("btnLogRef").onclick = () => { toast("日志已刷新"); refreshLog(); };
+$("btnLogClear").onclick = async () => { await execCmd(`sh ${CTL} clear_log`); toast("日志已清空"); refreshLog(); };
+$("btnDiagRef").onclick = () => { toast("状态已刷新"); refreshStatus(); };
+
+$("btnCoolapk").onclick = () => {
+  const url = "https://www.coolapk.com/u/18605502";
+  if (IS_DEMO) { window.open(url, "_blank"); return; }
+  toast("正在跳转酷安主页...");
+  execCmd(`am start -a android.intent.action.VIEW -d '${url}'`);
+};
+$("btnGithub").onclick = () => {
+  const url = "https://github.com/bleemfjn-hub/PD2303-KSU-Modules";
+  if (IS_DEMO) { window.open(url, "_blank"); return; }
+  toast("正在打开 GitHub 开源仓库...");
+  execCmd(`am start -a android.intent.action.VIEW -d '${url}'`);
+};
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+renderWaveScope();
+refreshStatus();
+setInterval(refreshStatus, 4000);
+</script>
+</body>
+</html>

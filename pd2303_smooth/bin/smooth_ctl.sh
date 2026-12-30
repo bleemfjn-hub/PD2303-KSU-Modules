@@ -1,22 +1,6 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 # ==============================================================================
-#  pd2303_smooth · bin/smooth_ctl.sh (v1.1.2)
+#  pd2303_smooth · bin/smooth_ctl.sh (v1.1.3)
 #  vivo X Fold3 (PD2303 / SM8550 / Kernel 5.15) 专属运行时流畅、影像与游戏优化引擎（甜点封版）
 #
 #  核心设计原则：
@@ -1001,7 +985,23 @@ start_daemon_if_enabled() {
   fi
 }
 
+# 脱离调用方 App 的 cgroup（避免划掉 KernelSU 管理器时被系统 killProcessGroup / freezer 连带杀掉）
+detach_app_cgroup() {
+  for _dcg in \
+    /sys/fs/cgroup/cgroup.procs \
+    /acct/cgroup.procs \
+    /dev/cpuctl/cgroup.procs \
+    /dev/cpuset/cgroup.procs \
+    /dev/blkio/cgroup.procs \
+    /dev/memcg/cgroup.procs \
+    /dev/freezer/cgroup.procs
+  do
+    [ -w "$_dcg" ] && printf '%s' "$$" > "$_dcg" 2>/dev/null
+  done
+}
+
 run_thermal_daemon() {
+  detach_app_cgroup
   if ! acquire_lock_dir "$DAEMON_LOCK" "smooth_ctl.sh daemon"; then
     exit 0
   fi
@@ -1247,6 +1247,7 @@ start_diag_if_enabled() {
 }
 
 run_diag_daemon() {
+  detach_app_cgroup
   if ! acquire_lock_dir "$DIAG_LOCK" "smooth_ctl.sh diag_daemon"; then
     exit 0
   fi
@@ -1742,7 +1743,7 @@ cmd_health_ui() {
 cmd_status_human() {
   collect_metrics
   echo "=========================================="
-  echo "  X Fold3 (PD2303) 流畅与影像优化 v1.1.2"
+  echo "  X Fold3 (PD2303) 流畅与影像优化 v1.1.3"
   echo "=========================================="
   echo "运行档位 : $M_MODE [内存自适应: $RAM_TIER] (高温守护: PID=$M_DPID 柔化=$M_SOFT | 诊断采集: PID=$M_DGPID 今日${M_DGROWS}行)"
   echo "冲突检测 : ${CONFLICTS:-无冲突 (OK)}"

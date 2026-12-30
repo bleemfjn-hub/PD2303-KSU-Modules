@@ -1,31 +1,19 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 # ==============================================================================
-#  pd2303_charge · bin/charge_ctl.sh (v1.1.0)
-#  vivo X Fold3 (PD2303 / SM8550 / Kernel 5.15) 专属双态智能充电引擎
+#  pd2303_charge · bin/charge_ctl.sh (v1.2.1)
+#  vivo X Fold3 (PD2303 / SM8550) 双态智能充电 + 单/双电芯通用自适应 & 三轨健康度引擎
 #
 #  核心设计原则：
-#    1. 严格模块隔离：仅操作充电子系统 (pmic-votable/USER_IBAT)，绝不触碰任何 CPU / WALT / uclamp / 内存 / F2FS 节点
-#    2. 精准控流：实证 PD2303 USER_IBAT 单位为 batt_scale 百分比 (100 = 5400mA)，绝不误当 mA
-#    3. 不破硬保护：不碰 DCHG_FCC、不碰 4.500V CV 物理截止压、不碰 USB/NTC 硬件保护、不改 persist.vivo.* 属性
-#    4. 双态分治：亮屏温和控温 (守 tz_shell_tmax < 40°C 防杀 X3 大核)；熄屏 3s 解除软限流冲 80W 物理极限 + 四传感器硬红线
-#    5. 跨软重启防堆叠：ctl.lock + daemon.lock 四重校验 (boot_id:pid:starttime:cmdline)
-#    6. 零 fork 热路径：纯内建 read/printf，拔线立刻归零 force_active=0 并转入低唤醒待机
+#    1. 严格模块隔离：仅操作充电子系统 (pmic-votable/USER_IBAT)，绝不触碰任何 CPU / WALT / uclamp / 内存 / F2FS / 音频节点
+#    2. 安全分级自适应：
+#       - pd2303_full：实证 PD2303 USER_IBAT 单位为 batt_scale 百分比 (100 = 5400mA)，保留完整双态控温 + 50% 类旁路超凉档
+#       - monitor_only：其他单/双电芯安卓机型自动降级为纯只读监测 + 功率曲线/效率/ETA/瓶颈诊断 + 三轨健康度，绝不盲写未知节点
+#    3. 三轨电池健康度并行采集：
+#       - ① 原厂健康度 (OEM SOH / 未暴露明确提示)
+#       - ② 库仑计 BMS 健康度 (charge_full / design，智能防双电芯容量重复翻倍)
+#       - ③ 真实充/放电实测健康度 (charge_counter 事件锚点，ΔSOC≥25% 动态置信度加权，息屏 0 唤醒)
+#    4. 跨软重启防堆叠：ctl.lock + daemon.lock 四重校验 (boot_id:pid:starttime:cmdline)
+#    5. 零 fork 热路径：/proc/sys/* 走 cat 防 mksh 1字节截断，/sys/* 走内建 read，拔线息屏彻底休眠
 # ==============================================================================
 
 PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:$PATH"
@@ -38,10 +26,13 @@ SCRIPT_PATH="$0"
 MODDIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." 2>/dev/null && pwd)"
 [ -d "$MODDIR" ] || MODDIR="/data/adb/modules/pd2303_charge"
 
-STATEDIR="/data/adb/pd2303_charge"
+# 可选测试桩根目录覆盖（真机运行时为空，零额外开销）
+SYSROOT="${CHARGE_SYSROOT:-}"
+STATEDIR="${CHARGE_STATEDIR:-/data/adb/pd2303_charge}"
 CFG="$STATEDIR/config.conf"
 STATE="$STATEDIR/state.conf"
-TZ_CACHE="$STATEDIR/tz.cache"
+HW_CACHE="$STATEDIR/hw.cache"
+EST_FILE="$STATEDIR/est_health.conf"
 LOG_FILE="$STATEDIR/run.log"
 TRACE_FILE="$STATEDIR/charge_trace.csv"
 SESSIONS_FILE="$STATEDIR/sessions.tsv"
@@ -53,10 +44,15 @@ TRACE_MAX=524288
 SESSIONS_MAX=30
 HEALTH_HIST_MAX=60
 
-VOT_ROOT="/sys/kernel/debug/pmic-votable"
+VOT_ROOT="${SYSROOT}/sys/kernel/debug/pmic-votable"
 VOT_IBAT="$VOT_ROOT/USER_IBAT"
 VOT_ACT="$VOT_IBAT/force_active"
 VOT_VAL="$VOT_IBAT/force_val"
+PSY_ROOT="${SYSROOT}/sys/class/power_supply"
+CMS_ROOT="${SYSROOT}/sys/class/cms_class"
+
+AWK_BIN="/system/bin/awk"
+[ -x "$AWK_BIN" ] || AWK_BIN="$(command -v awk 2>/dev/null || echo awk)"
 
 mkdir -p "$STATEDIR" 2>/dev/null
 chmod 700 "$STATEDIR" 2>/dev/null
@@ -101,7 +97,7 @@ rd_one() {
   _V=""
   [ -r "$1" ] || return 1
   case "$1" in
-    /proc/sys/*)
+    */proc/sys/*)
       _V="$(cat "$1" 2>/dev/null)"
       _V="${_V%%
 *}"
@@ -115,10 +111,71 @@ rd_one() {
   [ -n "$_V" ]
 }
 
+rd_line() {
+  _V=""
+  [ -r "$1" ] || return 1
+  IFS= read -r _V < "$1" 2>/dev/null
+  _V="${_V%"$CR"}"
+  [ -n "$_V" ]
+}
+
+getprop_val() {
+  _gp_k="$1"
+  if [ -n "${CHARGE_MOCK_PROPS:-}" ] && [ -r "$CHARGE_MOCK_PROPS" ]; then
+    while IFS='=' read -r _mk _mv || [ -n "$_mk" ]; do
+      if [ "$_mk" = "$_gp_k" ]; then
+        printf '%s' "${_mv%"$CR"}"
+        return 0
+      fi
+    done < "$CHARGE_MOCK_PROPS"
+    return 0
+  fi
+  getprop "$_gp_k" 2>/dev/null
+}
+
 up_sec() {
   _UP=0
-  IFS=". " read -r _UP _ < /proc/uptime 2>/dev/null
+  if [ -r "${SYSROOT}/proc/uptime" ]; then
+    IFS=". " read -r _UP _ < "${SYSROOT}/proc/uptime" 2>/dev/null
+  elif [ -r /proc/uptime ]; then
+    IFS=". " read -r _UP _ < /proc/uptime 2>/dev/null
+  else
+    _UP="$(date '+%s' 2>/dev/null)"
+  fi
   is_uint "$_UP" || _UP=0
+}
+
+norm_mah() {
+  _nm="$1"
+  is_int "$_nm" || { printf '0'; return 1; }
+  [ "$_nm" -lt 0 ] && _nm=$((- _nm))
+  if [ "$_nm" -gt 100000 ]; then
+    printf '%d' "$((_nm / 1000))"
+  else
+    printf '%d' "$_nm"
+  fi
+}
+
+fmt_mc() {
+  _fm="$1"
+  is_int "$_fm" || { printf '-'; return; }
+  _neg=""
+  if [ "$_fm" -lt 0 ]; then
+    _neg="-"
+    _fm=$((- _fm))
+  fi
+  _d=$((_fm / 100))
+  printf '%s%d.%d' "$_neg" "$((_d / 10))" "$((_d % 10))"
+}
+
+fmt_pct1() {
+  _fp_num="$1"; _fp_den="$2"
+  if ! is_uint "$_fp_num" || ! is_uint "$_fp_den" || [ "$_fp_den" -le 0 ]; then
+    printf '0.0'
+    return 1
+  fi
+  _fp_x=$(( (_fp_num * 1000 + _fp_den / 2) / _fp_den ))
+  printf '%d.%d' "$((_fp_x / 10))" "$((_fp_x % 10))"
 }
 
 log_msg() {
@@ -131,6 +188,239 @@ log_msg() {
     _LOG_BYTES=$(( ${#_lm_line} + 1 ))
   fi
   printf '%s\n' "$_lm_line" >> "$LOG_FILE" 2>/dev/null
+}
+
+# ------------------------------------------------------------------------------
+# 2. 硬件拓扑与能力分级探测（开机探测一次，按 boot_id 缓存，防双电芯翻倍）
+# ------------------------------------------------------------------------------
+ensure_debugfs() {
+  if [ -z "$SYSROOT" ] && [ ! -d "$VOT_ROOT" ]; then
+    mount -t debugfs none /sys/kernel/debug 2>/dev/null
+  fi
+  [ -w "$VOT_ACT" ] && [ -w "$VOT_VAL" ]
+}
+
+ensure_hw_cache() {
+  _hw_boot=""
+  if rd_one "${SYSROOT}/proc/sys/kernel/random/boot_id"; then
+    _hw_boot="$_V"
+  elif rd_one /proc/sys/kernel/random/boot_id; then
+    _hw_boot="$_V"
+  else
+    _hw_boot="nobootid"
+  fi
+
+  if [ -r "$HW_CACHE" ]; then
+    _hw_h=""
+    IFS= read -r _hw_h < "$HW_CACHE" 2>/dev/null
+    _hw_h="${_hw_h%"$CR"}"
+    if [ "$_hw_h" = "BOOT=$_hw_boot" ]; then
+      . "$HW_CACHE" 2>/dev/null
+      return 0
+    fi
+  fi
+
+  HW_MODEL="$(getprop_val ro.product.model)"
+  HW_DEVICE="$(getprop_val ro.product.device)"
+  HW_PLAT="$(getprop_val ro.board.platform)"
+  [ -n "$HW_MODEL" ] || HW_MODEL="Android"
+  [ -n "$HW_DEVICE" ] || HW_DEVICE="generic"
+
+  HAS_CMS=0
+  [ -d "$CMS_ROOT" ] && HAS_CMS=1
+  HAS_PMOS=0
+  [ -r "$CMS_ROOT/chg_pmos_temp" ] && HAS_PMOS=1
+
+  IS_PD2303=0
+  case "$HW_DEVICE:$HW_MODEL:$HW_PLAT" in
+    *PD2303*|*V2303A*) IS_PD2303=1 ;;
+    *kalama*) [ "$HAS_CMS" -eq 1 ] && IS_PD2303=1 ;;
+  esac
+
+  CAP_TIER="monitor_only"
+  if [ "$IS_PD2303" -eq 1 ] && ensure_debugfs; then
+    CAP_TIER="pd2303_full"
+  fi
+
+  # 主聚合电池与 USB 节点探测
+  PSY_BAT="battery"
+  for _cand in battery bms BAT0; do
+    if [ -d "$PSY_ROOT/$_cand" ]; then
+      PSY_BAT="$_cand"
+      break
+    fi
+  done
+  PSY_USB="usb"
+  for _cand in usb ac charger dc pc_port; do
+    if [ -d "$PSY_ROOT/$_cand" ]; then
+      PSY_USB="$_cand"
+      break
+    fi
+  done
+
+  # 电芯拓扑自动探测（智能排除聚合/虚拟节点，防止容量翻倍）
+  CELL_TOPO="single"
+  PSY_MAIN=""
+  PSY_SUB=""
+  if [ -d "$PSY_ROOT/sm_bms_sub" ]; then
+    CELL_TOPO="dual"
+    PSY_SUB="sm_bms_sub"
+    [ -d "$PSY_ROOT/sm_bms_main" ] && PSY_MAIN="sm_bms_main"
+  else
+    _cell_cnt=0
+    _c1=""; _c2=""
+    for _p in "$PSY_ROOT"/*; do
+      [ -d "$_p" ] || continue
+      _bn="${_p##*/}"
+      case "$_bn" in
+        battery|bms|main|parallel|fg_common|cms|usb|ac|dc|wireless|mcu|vde|display|fuelsummary|ucsi*|vfcs*|charger|pc_port)
+          continue
+          ;;
+      esac
+      rd_one "$_p/type" || continue
+      [ "$_V" = "Battery" ] || continue
+      if [ -r "$_p/charge_full" ] || [ -r "$_p/voltage_now" ]; then
+        _cell_cnt=$((_cell_cnt + 1))
+        [ "$_cell_cnt" -eq 1 ] && _c1="$_bn"
+        [ "$_cell_cnt" -eq 2 ] && _c2="$_bn"
+      fi
+    done
+    if [ "$_cell_cnt" -eq 2 ]; then
+      CELL_TOPO="dual"
+      PSY_MAIN="$_c1"
+      PSY_SUB="$_c2"
+    fi
+  fi
+
+  # 设计容量自适应（避开 PD2303 QRD 占位值 4391000）
+  DESIGN_TYP=5000
+  DESIGN_RATED=5000
+  DESIGN_SRC="默认估算"
+  if [ "$IS_PD2303" -eq 1 ]; then
+    DESIGN_TYP=5500
+    DESIGN_RATED=5400
+    DESIGN_SRC="PD2303标称"
+  else
+    _d_raw=0
+    if rd_one "$PSY_ROOT/$PSY_BAT/charge_full_design" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+      _d_raw="$(norm_mah "$_V")"
+    elif rd_one "$PSY_ROOT/bms/charge_full_design" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+      _d_raw="$(norm_mah "$_V")"
+    fi
+    if is_uint "$_d_raw" && [ "$_d_raw" -ge 1000 ] && [ "$_d_raw" -le 15000 ]; then
+      DESIGN_TYP="$_d_raw"
+      DESIGN_RATED="$_d_raw"
+      DESIGN_SRC="内核标称"
+    else
+      _cf_raw=0
+      if rd_one "$PSY_ROOT/$PSY_BAT/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+        _cf_raw="$(norm_mah "$_V")"
+      fi
+      if is_uint "$_cf_raw" && [ "$_cf_raw" -ge 1000 ] && [ "$_cf_raw" -le 15000 ]; then
+        DESIGN_TYP="$_cf_raw"
+        DESIGN_RATED="$_cf_raw"
+        DESIGN_SRC="满充参考"
+      fi
+    fi
+  fi
+
+  # 温区自适应探测
+  _s_tmax=""; _s_shell=""; _s_skin=""; _s_board=""; _s_batt=""; _u_therm=""; _u_zone=""
+  _n_tmax=""; _n_shell=""; _n_skin=""; _n_board=""; _n_batt=""
+  for _tz in "${SYSROOT}"/sys/class/thermal/thermal_zone*; do
+    [ -r "$_tz/type" ] || continue
+    rd_one "$_tz/type" || continue
+    case "$_V" in
+      tz_shell_tmax) _s_tmax="$_tz/temp"; _n_tmax="$_V" ;;
+      tz_shell|shell_therm|shell_back|shell_front) [ -z "$_s_shell" ] && { _s_shell="$_tz/temp"; _n_shell="$_V"; } ;;
+      skin-msm-therm|quiet_therm|skin_therm) [ -z "$_s_skin" ] && { _s_skin="$_tz/temp"; _n_skin="$_V"; } ;;
+      board_temp|xo-therm|xo_therm) [ -z "$_s_board" ] && { _s_board="$_tz/temp"; _n_board="$_V"; } ;;
+      batt_therm|battery) [ -z "$_s_batt" ] && { _s_batt="$_tz/temp"; _n_batt="$_V"; } ;;
+      usb-therm|conn-therm) _u_therm="$_tz/temp" ;;
+      usb) [ -z "$_u_zone" ] && _u_zone="$_tz/temp" ;;
+    esac
+  done
+  if [ -n "$_s_tmax" ]; then
+    TZ_SHELL_PATH="$_s_tmax"; TZ_SHELL_NAME="$_n_tmax"
+  elif [ -n "$_s_shell" ]; then
+    TZ_SHELL_PATH="$_s_shell"; TZ_SHELL_NAME="$_n_shell"
+  elif [ -n "$_s_skin" ]; then
+    TZ_SHELL_PATH="$_s_skin"; TZ_SHELL_NAME="$_n_skin"
+  elif [ -n "$_s_board" ]; then
+    TZ_SHELL_PATH="$_s_board"; TZ_SHELL_NAME="$_n_board"
+  elif [ -n "$_s_batt" ]; then
+    TZ_SHELL_PATH="$_s_batt"; TZ_SHELL_NAME="$_n_batt"
+  else
+    TZ_SHELL_PATH=""; TZ_SHELL_NAME="电池温区"
+  fi
+  TZ_USB_PATH="${_u_therm:-$_u_zone}"
+
+  # 屏幕亮灭感知自适应探测
+  SCREEN_MODE="prop"
+  BL_PATH=""
+  BL_MAX=255
+  if [ -r "${SYSROOT}/sys/class/drm/card0-DSI-1/dpms" ] && [ -r "${SYSROOT}/sys/class/drm/card0-DSI-2/dpms" ]; then
+    SCREEN_MODE="dual_dsi"
+  else
+    for _bl in "${SYSROOT}"/sys/class/backlight/*/brightness; do
+      [ -r "$_bl" ] || continue
+      SCREEN_MODE="single_bl"
+      BL_PATH="$_bl"
+      _bl_dir="${_bl%/brightness}"
+      if rd_one "$_bl_dir/max_brightness" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+        BL_MAX="$_V"
+      fi
+      break
+    done
+    if [ "$SCREEN_MODE" = "prop" ] && [ -r "${SYSROOT}/sys/class/drm/card0-DSI-1/dpms" ]; then
+      SCREEN_MODE="single_dsi"
+    fi
+  fi
+
+  {
+    printf 'BOOT=%s\n' "$_hw_boot"
+    printf 'HW_MODEL="%s"\n' "$HW_MODEL"
+    printf 'HW_DEVICE="%s"\n' "$HW_DEVICE"
+    printf 'HW_PLAT="%s"\n' "$HW_PLAT"
+    printf 'IS_PD2303=%s\n' "$IS_PD2303"
+    printf 'CAP_TIER="%s"\n' "$CAP_TIER"
+    printf 'CELL_TOPO="%s"\n' "$CELL_TOPO"
+    printf 'PSY_BAT="%s"\n' "$PSY_BAT"
+    printf 'PSY_MAIN="%s"\n' "$PSY_MAIN"
+    printf 'PSY_SUB="%s"\n' "$PSY_SUB"
+    printf 'PSY_USB="%s"\n' "$PSY_USB"
+    printf 'HAS_CMS=%s\n' "$HAS_CMS"
+    printf 'HAS_PMOS=%s\n' "$HAS_PMOS"
+    printf 'DESIGN_TYP=%s\n' "$DESIGN_TYP"
+    printf 'DESIGN_RATED=%s\n' "$DESIGN_RATED"
+    printf 'DESIGN_SRC="%s"\n' "$DESIGN_SRC"
+    printf 'TZ_SHELL_PATH="%s"\n' "$TZ_SHELL_PATH"
+    printf 'TZ_SHELL_NAME="%s"\n' "$TZ_SHELL_NAME"
+    printf 'TZ_USB_PATH="%s"\n' "$TZ_USB_PATH"
+    printf 'SCREEN_MODE="%s"\n' "$SCREEN_MODE"
+    printf 'BL_PATH="%s"\n' "$BL_PATH"
+    printf 'BL_MAX=%s\n' "$BL_MAX"
+  } > "$HW_CACHE" 2>/dev/null
+  chmod 600 "$HW_CACHE" 2>/dev/null
+}
+
+read_plugged_online() {
+  _ONLINE_VAL=0
+  if rd_one "$PSY_ROOT/$PSY_USB/online" && [ "$_V" = "1" ]; then
+    _ONLINE_VAL=1; return 0
+  fi
+  if rd_one "$PSY_ROOT/ac/online" && [ "$_V" = "1" ]; then
+    _ONLINE_VAL=1; return 0
+  fi
+  if rd_one "$PSY_ROOT/wireless/online" && [ "$_V" = "1" ]; then
+    _ONLINE_VAL=1; return 0
+  fi
+  if rd_one "$PSY_ROOT/$PSY_BAT/status"; then
+    case "$_V" in
+      Charging|Full) _ONLINE_VAL=1; return 0 ;;
+    esac
+  fi
+  return 1
 }
 
 # 充电曲线 CSV 采样（仅插电时每 10s 及状态切换写入，拔线零 I/O，512KiB 自动轮转）
@@ -147,12 +437,15 @@ trace_row() {
     _TRACE_BYTES=$(( ${#_tr_hdr} + 1 ))
   fi
 
-  _tr_soc=0; rd_one /sys/class/power_supply/battery/capacity && _tr_soc="$_V"
-  _tr_uv=0; rd_one /sys/class/power_supply/usb/voltage_now && is_int "$_V" && _tr_uv="$_V"
-  _tr_ui=0; rd_one /sys/class/power_supply/usb/current_now && is_int "$_V" && _tr_ui="$_V"
-  _tr_bv=0; rd_one /sys/class/power_supply/battery/voltage_now && is_int "$_V" && _tr_bv="$_V"
-  _tr_bi=0; rd_one /sys/class/power_supply/battery/current_now && is_int "$_V" && _tr_bi="$_V"
-  _tr_si=0; rd_one /sys/class/power_supply/sm_bms_sub/current_now && is_int "$_V" && _tr_si="$_V"
+  _tr_soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _tr_soc="$_V"
+  _tr_uv=0; rd_one "$PSY_ROOT/$PSY_USB/voltage_now" && is_int "$_V" && _tr_uv="$_V"
+  _tr_ui=0; rd_one "$PSY_ROOT/$PSY_USB/current_now" && is_int "$_V" && _tr_ui="$_V"
+  _tr_bv=0; rd_one "$PSY_ROOT/$PSY_BAT/voltage_now" && is_int "$_V" && _tr_bv="$_V"
+  _tr_bi=0; rd_one "$PSY_ROOT/$PSY_BAT/current_now" && is_int "$_V" && _tr_bi="$_V"
+  _tr_si=0
+  if [ "$CELL_TOPO" = "dual" ] && [ -n "$PSY_SUB" ]; then
+    rd_one "$PSY_ROOT/$PSY_SUB/current_now" && is_int "$_V" && _tr_si="$_V"
+  fi
 
   _tr_umv=$((_tr_uv / 1000))
   _tr_uma=$((_tr_ui / 1000)); [ "$_tr_uma" -lt 0 ] && _tr_uma=$((- _tr_uma))
@@ -183,24 +476,24 @@ trace_row() {
 }
 
 # ------------------------------------------------------------------------------
-# 2. 配置与运行态管理
+# 3. 配置与运行态管理
 # ------------------------------------------------------------------------------
 ensure_cfg() {
   if [ ! -f "$CFG" ]; then
-    cat > "$CFG" <<'EOF'
-mode=smart
-on_scale_0=100
-on_scale_1=75
-on_scale_2=55
-on_scale_3=35
-on_hard_scale=25
-off_scale_0=300
-off_scale_1=180
-off_scale_2=120
-off_scale_3=50
-off_delay=3
-opt_trace=1
-EOF
+    {
+      printf 'mode=smart\n'
+      printf 'on_scale_0=100\n'
+      printf 'on_scale_1=75\n'
+      printf 'on_scale_2=55\n'
+      printf 'on_scale_3=35\n'
+      printf 'on_hard_scale=25\n'
+      printf 'off_scale_0=300\n'
+      printf 'off_scale_1=180\n'
+      printf 'off_scale_2=120\n'
+      printf 'off_scale_3=50\n'
+      printf 'off_delay=3\n'
+      printf 'opt_trace=1\n'
+    } > "$CFG" 2>/dev/null
     chmod 600 "$CFG" 2>/dev/null
     return 0
   fi
@@ -257,18 +550,18 @@ cfg_set() {
 
 write_state_snap() {
   _ws_tmp="$STATE.tmp.$$"
-  cat > "$_ws_tmp" <<EOF
-MODE=$1
-PHASE=$2
-SCREEN=$3
-STAGE=$4
-TARGET_ACT=$5
-TARGET_VAL=$6
-ONLINE=$7
-FCHG=$8
-CONFLICT=$9
-TS=${10}
-EOF
+  {
+    printf 'MODE=%s\n' "$1"
+    printf 'PHASE=%s\n' "$2"
+    printf 'SCREEN=%s\n' "$3"
+    printf 'STAGE=%s\n' "$4"
+    printf 'TARGET_ACT=%s\n' "$5"
+    printf 'TARGET_VAL=%s\n' "$6"
+    printf 'ONLINE=%s\n' "$7"
+    printf 'FCHG=%s\n' "$8"
+    printf 'CONFLICT=%s\n' "$9"
+    printf 'TS=%s\n' "${10}"
+  } > "$_ws_tmp" 2>/dev/null
   chmod 600 "$_ws_tmp" 2>/dev/null
   mv -f "$_ws_tmp" "$STATE" 2>/dev/null
 }
@@ -288,6 +581,7 @@ st_get() {
 
 update_mod_desc() {
   _umd_text="$1"
+  [ -n "$SYSROOT" ] && return 0
   [ -r "$MODDIR/module.prop.tpl" ] || return 0
   _umd_tmp="$MODDIR/module.prop.tmp.$$"
   {
@@ -297,7 +591,7 @@ update_mod_desc() {
 }
 
 # ------------------------------------------------------------------------------
-# 3. 跨软重启四重校验单实例锁 (boot_id + pid + starttime + cmdline)
+# 4. 跨软重启四重校验单实例锁 (boot_id + pid + starttime + cmdline)
 # ------------------------------------------------------------------------------
 proc_stat_info() {
   _ps_pid="$1"
@@ -330,7 +624,7 @@ verify_owner_alive() {
   IFS="$_vo_oifs"
   _vo_boot="$1"; _vo_pid="$2"; _vo_start="$3"
 
-  rd_one /proc/sys/kernel/random/boot_id || return 1
+  rd_one "${SYSROOT}/proc/sys/kernel/random/boot_id" || rd_one /proc/sys/kernel/random/boot_id || return 1
   [ "$_vo_boot" = "$_V" ] || return 1
   is_uint "$_vo_pid" || return 1
   is_uint "$_vo_start" || return 1
@@ -352,14 +646,18 @@ acquire_lock_dir() {
   _al_tries=0
   while [ "$_al_tries" -lt 3 ]; do
     if mkdir "$_al_ld" 2>/dev/null; then
-      rd_one /proc/sys/kernel/random/boot_id || { rmdir "$_al_ld" 2>/dev/null; return 1; }
+      rd_one "${SYSROOT}/proc/sys/kernel/random/boot_id" || rd_one /proc/sys/kernel/random/boot_id || { rmdir "$_al_ld" 2>/dev/null; return 1; }
       _al_boot="$_V"
-      proc_stat_info "$$" || { rmdir "$_al_ld" 2>/dev/null; return 1; }
-      printf '%s:%s:%s\n' "$_al_boot" "$$" "$_PSTART" > "$_al_ld/owner.$$" 2>/dev/null \
+      if proc_stat_info "$$"; then
+        _al_st="$_PSTART"
+      else
+        _al_st="1"
+      fi
+      printf '%s:%s:%s\n' "$_al_boot" "$$" "$_al_st" > "$_al_ld/owner.$$" 2>/dev/null \
         && mv -f "$_al_ld/owner.$$" "$_al_ld/owner" 2>/dev/null
       IFS= read -r _al_chk < "$_al_ld/owner" 2>/dev/null
       _al_chk="${_al_chk%"$CR"}"
-      if [ "$_al_chk" = "$_al_boot:$$:$_PSTART" ]; then
+      if [ "$_al_chk" = "$_al_boot:$$:$_al_st" ]; then
         return 0
       fi
       rm -rf "$_al_ld" 2>/dev/null
@@ -394,62 +692,23 @@ release_lock_dir() {
 }
 
 # ------------------------------------------------------------------------------
-# 4. 硬件温区缓存、冲突检测与 pmic-votable 原语
+# 5. 冲突检测与 pmic-votable 原语（仅 pd2303_full 生效，monitor_only 绝不写入）
 # ------------------------------------------------------------------------------
-ensure_debugfs() {
-  if [ ! -d "$VOT_ROOT" ]; then
-    mount -t debugfs none /sys/kernel/debug 2>/dev/null
-  fi
-  [ -w "$VOT_ACT" ] && [ -w "$VOT_VAL" ]
-}
-
-ensure_tz_cache() {
-  _tz_boot=""
-  rd_one /proc/sys/kernel/random/boot_id && _tz_boot="$_V"
-  if [ -r "$TZ_CACHE" ]; then
-    _tz_h=""
-    IFS= read -r _tz_h < "$TZ_CACHE" 2>/dev/null
-    if [ "$_tz_h" = "BOOT=$_tz_boot" ]; then
-      . "$TZ_CACHE" 2>/dev/null
-      return 0
-    fi
-  fi
-  _s_tmax=""; _s_shell=""; _s_skin=""; _u_therm=""; _u_zone=""
-  for _tz in /sys/class/thermal/thermal_zone*; do
-    [ -r "$_tz/type" ] || continue
-    rd_one "$_tz/type" || continue
-    case "$_V" in
-      tz_shell_tmax) _s_tmax="$_tz/temp" ;;
-      tz_shell|shell_therm) [ -z "$_s_shell" ] && _s_shell="$_tz/temp" ;;
-      skin-msm-therm|quiet_therm) [ -z "$_s_skin" ] && _s_skin="$_tz/temp" ;;
-      usb-therm) _u_therm="$_tz/temp" ;;
-      usb) [ -z "$_u_zone" ] && _u_zone="$_tz/temp" ;;
-    esac
-  done
-  TZ_SHELL_PATH="${_s_tmax:-${_s_shell:-$_s_skin}}"
-  TZ_USB_PATH="${_u_therm:-$_u_zone}"
-  {
-    printf 'BOOT=%s\n' "$_tz_boot"
-    printf 'TZ_SHELL_PATH="%s"\n' "$TZ_SHELL_PATH"
-    printf 'TZ_USB_PATH="%s"\n' "$TZ_USB_PATH"
-  } > "$TZ_CACHE" 2>/dev/null
-}
-
 detect_conflicts() {
   CONFLICTS=""
+  [ "$CAP_TIER" = "pd2303_full" ] || return 0
   if [ -n "$(pidof vfcsd 2>/dev/null)" ]; then
     CONFLICTS="x200pro_charge_boost(vfcsd)"
   elif pgrep -f "x200pro_charge_boost/service.sh" >/dev/null 2>&1; then
     CONFLICTS="x200pro_charge_boost(service)"
   fi
-  # 只读巡检：若外部工具强锁了 DCHG_FCC/force_active=1，会屏蔽 USER_IBAT 限流（绝不越权写 DCHG_FCC，仅告警）
   if rd_one "$VOT_ROOT/DCHG_FCC/force_active" && [ "$_V" = "1" ]; then
     [ -n "$CONFLICTS" ] && CONFLICTS="${CONFLICTS},DCHG_FCC_LOCKED" || CONFLICTS="DCHG_FCC_LOCKED(外部锁死)"
   fi
 }
 
-# 安全释放 USER_IBAT（任何退出/拔线/原厂模式/超温红线必调）
 vot_release() {
+  [ "$CAP_TIER" = "pd2303_full" ] || return 0
   [ -w "$VOT_ACT" ] || return 0
   _cur_a=""
   rd_one "$VOT_ACT" && _cur_a="$_V"
@@ -458,10 +717,10 @@ vot_release() {
   fi
 }
 
-# 清理旧模块残留的 factory_mode_state=1 与 USER_INPUT 强注（仅写一次，恢复正常零售态）
 sanitize_cms_factory_mode() {
-  if rd_one /sys/class/cms_class/factory_mode_state && [ "$_V" = "1" ]; then
-    printf '0' > /sys/class/cms_class/factory_mode_state 2>/dev/null
+  [ "$CAP_TIER" = "pd2303_full" ] || return 0
+  if rd_one "$CMS_ROOT/factory_mode_state" && [ "$_V" = "1" ]; then
+    printf '0' > "$CMS_ROOT/factory_mode_state" 2>/dev/null
     log_msg "sanitized leftover cms_class/factory_mode_state: 1 -> 0"
   fi
   if [ -w "$VOT_ROOT/USER_INPUT/force_active" ] && rd_one "$VOT_ROOT/USER_INPUT/force_active" && [ "$_V" != "0" ]; then
@@ -470,8 +729,8 @@ sanitize_cms_factory_mode() {
   fi
 }
 
-# 安全写入 USER_IBAT（先写 force_val 再写 force_active=1 以触发 pmic-votable rerun_election；值未变不写）
 vot_apply() {
+  [ "$CAP_TIER" = "pd2303_full" ] || return 0
   _va_val="$1"
   is_uint "$_va_val" || return 1
   [ "$_va_val" -lt 20 ] && _va_val=20
@@ -492,52 +751,238 @@ vot_apply() {
 }
 
 # ------------------------------------------------------------------------------
-# 5. 双屏 + 节流 AOD 亮息屏判定（零 fork 热路径）
+# 6. 亮息屏自适应判定（双屏 DSI-{1,2} / 单屏背光 / 属性回退，零 fork 热路径）
 # ------------------------------------------------------------------------------
 init_screen_detect() {
   _AOD_THRESH=160
-  if rd_one /sys/class/backlight/panel1-backlight/max_brightness && is_uint "$_V" && [ "$_V" -gt 1000 ]; then
-    _AOD_THRESH=$((_V * 4 / 100))
-    [ "$_AOD_THRESH" -lt 120 ] && _AOD_THRESH=120
+  if [ "$SCREEN_MODE" = "dual_dsi" ]; then
+    if rd_one "${SYSROOT}/sys/class/backlight/panel1-backlight/max_brightness" && is_uint "$_V" && [ "$_V" -gt 1000 ]; then
+      _AOD_THRESH=$((_V * 4 / 100))
+      [ "$_AOD_THRESH" -lt 120 ] && _AOD_THRESH=120
+    fi
+  elif [ "$SCREEN_MODE" = "single_bl" ] && is_uint "$BL_MAX" && [ "$BL_MAX" -gt 0 ]; then
+    _AOD_THRESH=$((BL_MAX * 4 / 100))
+    [ "$_AOD_THRESH" -lt 8 ] && _AOD_THRESH=8
   fi
   _AOD_NEXT_CHK=0
   _AOD_CACHED_ON=0
 }
 
 check_screen_awake() {
-  _on0=0; _on1=0; _b0=0; _b1=0
-  if rd_one /sys/class/drm/card0-DSI-1/dpms && [ "$_V" = "On" ]; then
-    if rd_one /sys/class/backlight/panel0-backlight/brightness && is_uint "$_V" && [ "$_V" -gt 0 ]; then
-      _on0=1; _b0="$_V"
-    fi
-  fi
-  if rd_one /sys/class/drm/card0-DSI-2/dpms && [ "$_V" = "On" ]; then
-    if rd_one /sys/class/backlight/panel1-backlight/brightness && is_uint "$_V" && [ "$_V" -gt 0 ]; then
-      _on1=1; _b1="$_V"
-    fi
-  fi
-
   _AWAKE=0
-  if [ "$_on0" -eq 0 ] && [ "$_on1" -eq 0 ]; then
-    _AOD_CACHED_ON=0
-    _AWAKE=0
-  elif [ "$_b0" -gt "$_AOD_THRESH" ] || [ "$_b1" -gt "$_AOD_THRESH" ]; then
-    _AOD_CACHED_ON=1
-    _AWAKE=1
-  else
-    # 低亮区（如亮度 14 或 AOD）：每 6s 节流复核一次 screen_state（2=真亮屏, 1=灭, 3/4=AOD）
-    up_sec
-    if [ "$_UP" -ge "$_AOD_NEXT_CHK" ]; then
-      _AOD_NEXT_CHK=$((_UP + 6))
-      _ss="$(getprop debug.tracing.screen_state 2>/dev/null)"
-      [ "$_ss" = "2" ] && _AOD_CACHED_ON=1 || _AOD_CACHED_ON=0
+  if [ "$SCREEN_MODE" = "dual_dsi" ]; then
+    _on0=0; _on1=0; _b0=0; _b1=0
+    if rd_one "${SYSROOT}/sys/class/drm/card0-DSI-1/dpms" && [ "$_V" = "On" ]; then
+      if rd_one "${SYSROOT}/sys/class/backlight/panel0-backlight/brightness" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+        _on0=1; _b0="$_V"
+      fi
     fi
-    _AWAKE="$_AOD_CACHED_ON"
+    if rd_one "${SYSROOT}/sys/class/drm/card0-DSI-2/dpms" && [ "$_V" = "On" ]; then
+      if rd_one "${SYSROOT}/sys/class/backlight/panel1-backlight/brightness" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+        _on1=1; _b1="$_V"
+      fi
+    fi
+    if [ "$_on0" -eq 0 ] && [ "$_on1" -eq 0 ]; then
+      _AOD_CACHED_ON=0; _AWAKE=0
+    elif [ "$_b0" -gt "$_AOD_THRESH" ] || [ "$_b1" -gt "$_AOD_THRESH" ]; then
+      _AOD_CACHED_ON=1; _AWAKE=1
+    else
+      up_sec
+      if [ "$_UP" -ge "$_AOD_NEXT_CHK" ]; then
+        _AOD_NEXT_CHK=$((_UP + 6))
+        _ss="$(getprop_val debug.tracing.screen_state)"
+        [ "$_ss" = "2" ] && _AOD_CACHED_ON=1 || _AOD_CACHED_ON=0
+      fi
+      _AWAKE="$_AOD_CACHED_ON"
+    fi
+  elif [ "$SCREEN_MODE" = "single_bl" ] && [ -n "$BL_PATH" ]; then
+    _b0=0
+    rd_one "$BL_PATH" && is_uint "$_V" && _b0="$_V"
+    if [ "$_b0" -le 0 ]; then
+      _AOD_CACHED_ON=0; _AWAKE=0
+    elif [ "$_b0" -gt "$_AOD_THRESH" ]; then
+      _AOD_CACHED_ON=1; _AWAKE=1
+    else
+      up_sec
+      if [ "$_UP" -ge "$_AOD_NEXT_CHK" ]; then
+        _AOD_NEXT_CHK=$((_UP + 6))
+        _ss="$(getprop_val debug.tracing.screen_state)"
+        if [ -z "$_ss" ] || [ "$_ss" = "2" ]; then
+          _AOD_CACHED_ON=1
+        else
+          _AOD_CACHED_ON=0
+        fi
+      fi
+      _AWAKE="$_AOD_CACHED_ON"
+    fi
+  elif [ "$SCREEN_MODE" = "single_dsi" ]; then
+    if rd_one "${SYSROOT}/sys/class/drm/card0-DSI-1/dpms" && [ "$_V" = "On" ]; then
+      _AWAKE=1
+    else
+      _AWAKE=0
+    fi
+  else
+    _ss="$(getprop_val debug.tracing.screen_state)"
+    [ "$_ss" = "2" ] && _AWAKE=1 || _AWAKE=0
   fi
 }
 
 # ------------------------------------------------------------------------------
-# 6. 零 fork 双态充电守护主循环
+# 7. 充/放电真实库仑差实测健康度引擎（事件锚点驱动，ΔSOC>=25%，息屏 0 唤醒）
+# ------------------------------------------------------------------------------
+read_charge_counter_mah() {
+  _cc=0
+  if rd_one "$PSY_ROOT/$PSY_BAT/charge_counter" && is_int "$_V" && [ "$_V" -ne 0 ]; then
+    _cc="$(norm_mah "$_V")"
+  elif rd_one "$PSY_ROOT/bms/charge_counter" && is_int "$_V" && [ "$_V" -ne 0 ]; then
+    _cc="$(norm_mah "$_V")"
+  fi
+  printf '%s' "$_cc"
+}
+
+est_load() {
+  EST_BOOT=""
+  CHG_A_SOC=0; CHG_A_CC=0; CHG_A_TS=0
+  DIS_A_SOC=0; DIS_A_CC=0; DIS_A_TS=0
+  EST_CHG_CAP=0; EST_CHG_DSOC=0; EST_CHG_CONF="-"; EST_CHG_CNT=0; EST_CHG_TS=""
+  EST_DIS_CAP=0; EST_DIS_DSOC=0; EST_DIS_CONF="-"; EST_DIS_CNT=0; EST_DIS_TS=""
+  if [ -r "$EST_FILE" ]; then
+    . "$EST_FILE" 2>/dev/null
+  fi
+  _cur_boot=""
+  if rd_one "${SYSROOT}/proc/sys/kernel/random/boot_id"; then
+    _cur_boot="$_V"
+  elif rd_one /proc/sys/kernel/random/boot_id; then
+    _cur_boot="$_V"
+  else
+    _cur_boot="nobootid"
+  fi
+  # 跨重启清空未闭合锚点，防止跨重启跳变污染估算
+  if [ "$EST_BOOT" != "$_cur_boot" ]; then
+    EST_BOOT="$_cur_boot"
+    CHG_A_SOC=0; CHG_A_CC=0; CHG_A_TS=0
+    DIS_A_SOC=0; DIS_A_CC=0; DIS_A_TS=0
+  fi
+}
+
+est_save() {
+  _es_tmp="$EST_FILE.tmp.$$"
+  {
+    printf 'EST_BOOT="%s"\n' "$EST_BOOT"
+    printf 'CHG_A_SOC=%s\n' "$CHG_A_SOC"
+    printf 'CHG_A_CC=%s\n' "$CHG_A_CC"
+    printf 'CHG_A_TS=%s\n' "$CHG_A_TS"
+    printf 'DIS_A_SOC=%s\n' "$DIS_A_SOC"
+    printf 'DIS_A_CC=%s\n' "$DIS_A_CC"
+    printf 'DIS_A_TS=%s\n' "$DIS_A_TS"
+    printf 'EST_CHG_CAP=%s\n' "$EST_CHG_CAP"
+    printf 'EST_CHG_DSOC=%s\n' "$EST_CHG_DSOC"
+    printf 'EST_CHG_CONF="%s"\n' "$EST_CHG_CONF"
+    printf 'EST_CHG_CNT=%s\n' "$EST_CHG_CNT"
+    printf 'EST_CHG_TS="%s"\n' "$EST_CHG_TS"
+    printf 'EST_DIS_CAP=%s\n' "$EST_DIS_CAP"
+    printf 'EST_DIS_DSOC=%s\n' "$EST_DIS_DSOC"
+    printf 'EST_DIS_CONF="%s"\n' "$EST_DIS_CONF"
+    printf 'EST_DIS_CNT=%s\n' "$EST_DIS_CNT"
+    printf 'EST_DIS_TS="%s"\n' "$EST_DIS_TS"
+  } > "$_es_tmp" 2>/dev/null
+  chmod 600 "$_es_tmp" 2>/dev/null
+  mv -f "$_es_tmp" "$EST_FILE" 2>/dev/null
+}
+
+# 按 ΔSOC 动态置信度加权平滑更新（25~49%常规w=30, 50~69%高置信w=45, >=70%黄金w=60）
+est_ema_update() {
+  _eu_old="$1"; _eu_raw="$2"; _eu_dsoc="$3"
+  _eu_min=$((DESIGN_TYP * 50 / 100))
+  _eu_max=$((DESIGN_TYP * 115 / 100))
+  if ! is_uint "$_eu_raw" || [ "$_eu_raw" -lt "$_eu_min" ] || [ "$_eu_raw" -gt "$_eu_max" ]; then
+    return 1
+  fi
+  if [ "$_eu_dsoc" -ge 70 ]; then
+    _EU_CONF="黄金"; _w=60
+  elif [ "$_eu_dsoc" -ge 50 ]; then
+    _EU_CONF="高置信"; _w=45
+  else
+    _EU_CONF="常规"; _w=30
+  fi
+  if is_uint "$_eu_old" && [ "$_eu_old" -gt 0 ]; then
+    _EU_NEW=$(( (_eu_old * (100 - _w) + _eu_raw * _w) / 100 ))
+  else
+    _EU_NEW="$_eu_raw"
+  fi
+  return 0
+}
+
+est_on_plug_in() {
+  _ep_soc="$1"; _ep_cc="$2"
+  is_uint "$_ep_soc" || return 0
+  is_uint "$_ep_cc" || _ep_cc=0
+  est_load
+  up_sec
+
+  # 1. 闭合放电锚点（ΔSOC >= 25% 且 ΔCC > 0）
+  if is_uint "$DIS_A_SOC" && [ "$DIS_A_SOC" -gt 0 ] && [ "$DIS_A_CC" -gt 0 ] && [ "$_ep_cc" -gt 0 ]; then
+    _dsoc=$((DIS_A_SOC - _ep_soc))
+    _dcc=$((DIS_A_CC - _ep_cc))
+    if [ "$_dsoc" -ge 25 ] && [ "$_dcc" -gt 0 ]; then
+      _raw=$((_dcc * 100 / _dsoc))
+      if est_ema_update "$EST_DIS_CAP" "$_raw" "$_dsoc"; then
+        EST_DIS_CAP="$_EU_NEW"
+        EST_DIS_DSOC="$_dsoc"
+        EST_DIS_CONF="$_EU_CONF"
+        EST_DIS_CNT=$((EST_DIS_CNT + 1))
+        EST_DIS_TS="$(date '+%m-%d %H:%M' 2>/dev/null)"
+        log_msg "est_health(dis): dsoc=${_dsoc}% dcc=${_dcc}mAh raw=${_raw}mAh -> ${EST_DIS_CAP}mAh (${EST_DIS_CONF})"
+      fi
+    fi
+  fi
+
+  # 2. 清空放电锚点，建立新的充电锚点
+  DIS_A_SOC=0; DIS_A_CC=0; DIS_A_TS=0
+  CHG_A_SOC="$_ep_soc"; CHG_A_CC="$_ep_cc"; CHG_A_TS="$_UP"
+  est_save
+}
+
+est_on_unplug_or_full() {
+  _eu_mode="$1"; _eu_soc="$2"; _eu_cc="$3"; _eu_fallback_mah="$4"
+  is_uint "$_eu_soc" || return 0
+  is_uint "$_eu_cc" || _eu_cc=0
+  is_uint "$_eu_fallback_mah" || _eu_fallback_mah=0
+  est_load
+  up_sec
+
+  # 1. 闭合充电锚点（ΔSOC >= 25%）
+  if is_uint "$CHG_A_SOC" && [ "$CHG_A_SOC" -gt 0 ]; then
+    _dsoc=$((_eu_soc - CHG_A_SOC))
+    _dcc=0
+    if [ "$CHG_A_CC" -gt 0 ] && [ "$_eu_cc" -gt "$CHG_A_CC" ]; then
+      _dcc=$((_eu_cc - CHG_A_CC))
+    elif [ "$_eu_fallback_mah" -gt 0 ]; then
+      _dcc="$_eu_fallback_mah"
+    fi
+    if [ "$_dsoc" -ge 25 ] && [ "$_dcc" -gt 0 ]; then
+      _raw=$((_dcc * 100 / _dsoc))
+      if est_ema_update "$EST_CHG_CAP" "$_raw" "$_dsoc"; then
+        EST_CHG_CAP="$_EU_NEW"
+        EST_CHG_DSOC="$_dsoc"
+        EST_CHG_CONF="$_EU_CONF"
+        EST_CHG_CNT=$((EST_CHG_CNT + 1))
+        EST_CHG_TS="$(date '+%m-%d %H:%M' 2>/dev/null)"
+        log_msg "est_health(chg): dsoc=${_dsoc}% dcc=${_dcc}mAh raw=${_raw}mAh -> ${EST_CHG_CAP}mAh (${EST_CHG_CONF})"
+      fi
+    fi
+  fi
+
+  # 2. 拔线时建立放电锚点；满电仍在插线时不建放电锚点（等真正拔线再建）
+  CHG_A_SOC=0; CHG_A_CC=0; CHG_A_TS=0
+  if [ "$_eu_mode" = "unplug" ]; then
+    DIS_A_SOC="$_eu_soc"; DIS_A_CC="$_eu_cc"; DIS_A_TS="$_UP"
+  fi
+  est_save
+}
+
+# ------------------------------------------------------------------------------
+# 8. 零 fork 双态充电 / 通用监测守护主循环（单守护，息屏彻底休眠）
 # ------------------------------------------------------------------------------
 stop_daemon_verified() {
   if verify_owner_alive "$DAEMON_LOCK/owner" "charge_ctl.sh daemon"; then
@@ -584,6 +1029,43 @@ load_runtime_cfg() {
   _OPT_TRACE="$(cfg_get opt_trace 1)";  [ "$_OPT_TRACE" = "0" ] || _OPT_TRACE=1
 }
 
+read_temps_mc() {
+  _t_batt=0
+  rd_one "$PSY_ROOT/$PSY_BAT/temp" && is_int "$_V" && _t_batt=$((_V * 100))
+  _t_sub=0
+  if [ "$CELL_TOPO" = "dual" ] && [ -n "$PSY_SUB" ]; then
+    rd_one "$PSY_ROOT/$PSY_SUB/temp" && is_int "$_V" && _t_sub=$((_V * 100))
+  fi
+  _t_shell=0
+  if [ -n "$TZ_SHELL_PATH" ] && rd_one "$TZ_SHELL_PATH" && is_int "$_V"; then
+    _t_shell="$_V"
+  else
+    _t_shell="$_t_batt"
+  fi
+  _t_usb=0
+  if [ -n "$TZ_USB_PATH" ] && rd_one "$TZ_USB_PATH" && is_int "$_V"; then
+    _t_usb="$_V"
+  elif rd_one "$PSY_ROOT/$PSY_USB/temp" && is_int "$_V"; then
+    _t_usb=$((_V * 100))
+  fi
+  _t_pmos=0
+  if [ "$HAS_PMOS" -eq 1 ] && rd_one "$CMS_ROOT/chg_pmos_temp" && is_int "$_V"; then
+    _t_pmos=$((_V * 100))
+  fi
+}
+
+get_latest_trace_chg_mah() {
+  _lt_mah=0
+  if [ -r "$TRACE_FILE" ]; then
+    _lt_row="$(run_trace_sessions_awk latest)"
+    if [ -n "$_lt_row" ]; then
+      _lt_mah="$(printf '%s\n' "$_lt_row" | "$AWK_BIN" -F'\t' 'NF>=9{ printf "%d", $9 + 0 }')"
+      is_uint "$_lt_mah" || _lt_mah=0
+    fi
+  fi
+  printf '%s' "$_lt_mah"
+}
+
 run_charge_daemon() {
   if ! acquire_lock_dir "$DAEMON_LOCK" "charge_ctl.sh daemon"; then
     exit 0
@@ -605,9 +1087,8 @@ run_charge_daemon() {
   trap '' PIPE
 
   ensure_cfg
-  ensure_debugfs
+  ensure_hw_cache
   sanitize_cms_factory_mode
-  ensure_tz_cache
   init_screen_detect
   load_runtime_cfg
 
@@ -625,10 +1106,9 @@ run_charge_daemon() {
   _CONFLICT_NEXT_CHK=0
   _CONFLICT_STR="none"
 
-  log_msg "daemon started pid=$$ mode=$_MODE shell_tz=${TZ_SHELL_PATH:-none} usb_tz=${TZ_USB_PATH:-none}"
+  log_msg "daemon started pid=$$ tier=$CAP_TIER topo=$CELL_TOPO screen=$SCREEN_MODE mode=$_MODE design=${DESIGN_TYP}mAh shell_tz=${TZ_SHELL_NAME:-none}"
 
   while [ "$_D_STOP" -eq 0 ]; do
-    # 零 fork 自检 config.conf：即使 SIGHUP 未唤醒 sleep，也能在下一拍自动同步最新模式/参数
     _live_m="$(cfg_get mode smart)"
     if [ "$_live_m" != "$_MODE" ]; then
       _D_RELOAD=1
@@ -637,13 +1117,12 @@ run_charge_daemon() {
       _D_RELOAD=0
       load_runtime_cfg
       _LAST_PHASE=""
-      log_msg "config loaded mode=$_MODE on=[$_ON_S0,$_ON_S1,$_ON_S2,$_ON_S3,hard=$_ON_SH] off=[$_OFF_S0,$_OFF_S1,$_OFF_S2,hard=$_OFF_S3] delay=${_OFF_DELAY}s"
+      log_msg "config loaded tier=$CAP_TIER mode=$_MODE on=[$_ON_S0,$_ON_S1,$_ON_S2,$_ON_S3,hard=$_ON_SH] off=[$_OFF_S0,$_OFF_S1,$_OFF_S2,hard=$_OFF_S3] delay=${_OFF_DELAY}s"
     fi
 
     up_sec
 
-    # 每 60s 轻量复核冲突进程（绝不与旧 vfcsd 互殴）
-    if [ "$_UP" -ge "$_CONFLICT_NEXT_CHK" ]; then
+    if [ "$CAP_TIER" = "pd2303_full" ] && [ "$_UP" -ge "$_CONFLICT_NEXT_CHK" ]; then
       _CONFLICT_NEXT_CHK=$((_UP + 60))
       detect_conflicts
       if [ -n "$CONFLICTS" ]; then
@@ -656,16 +1135,12 @@ run_charge_daemon() {
       fi
     fi
 
-    # 读取插线状态
     _online=0
-    if rd_one /sys/class/power_supply/usb/online && [ "$_V" = "1" ]; then
-      _online=1
-    fi
+    read_plugged_online && _online=1
 
-    # 判定双屏亮息屏
     check_screen_awake
 
-    # 冲突或原厂模式：立即释放并休眠
+    # 冲突或原厂模式：PD2303 释放 USER_IBAT；monitor_only 仅在 stock 时退出由外部控制
     if [ "$_CONFLICT_STR" != "none" ] || [ "$_MODE" = "stock" ]; then
       vot_release
       _LAST_ACT=0; _LAST_VAL=0
@@ -675,25 +1150,24 @@ run_charge_daemon() {
         _LAST_PHASE="$_phase"
         write_state_snap "$_MODE" "$_phase" "$_AWAKE" 0 0 0 "$_online" 0 "$_CONFLICT_STR" "$_UP"
       fi
-      _iv=15
       [ "$_D_STOP" -ne 0 ] && break
-      sleep "$_iv" &
+      sleep 15 &
       _D_SPID=$!; wait "$_D_SPID" 2>/dev/null; _D_SPID=""
       continue
     fi
 
-    # 未插线：立刻归零释放 + 低频休眠
+    # 未插线：立刻归零释放 + 低频休眠（息屏 20s 彻底休眠，0 I/O）
     if [ "$_online" -eq 0 ]; then
       if [ "$_WAS_ONLINE" -eq 1 ] || [ "$_LAST_ACT" -ne 0 ]; then
         vot_release
-        log_msg "unplugged -> released USER_IBAT force_active=0"
+        [ "$CAP_TIER" = "pd2303_full" ] && log_msg "unplugged -> released USER_IBAT force_active=0" || log_msg "unplugged (monitor_only)"
         if [ "$_WAS_ONLINE" -eq 1 ]; then
-          _u_tb=0; rd_one /sys/class/power_supply/battery/temp && is_int "$_V" && _u_tb=$((_V * 100))
-          _u_tsub=0; rd_one /sys/class/power_supply/sm_bms_sub/temp && is_int "$_V" && _u_tsub=$((_V * 100))
-          _u_tsh=0; [ -n "$TZ_SHELL_PATH" ] && rd_one "$TZ_SHELL_PATH" && is_int "$_V" && _u_tsh="$_V"
-          _u_tusb=0; [ -n "$TZ_USB_PATH" ] && rd_one "$TZ_USB_PATH" && is_int "$_V" && _u_tusb="$_V"
-          _u_tpmos=0; rd_one /sys/class/cms_class/chg_pmos_temp && is_int "$_V" && _u_tpmos=$((_V * 100))
-          trace_row "$_OPT_TRACE" "$_AWAKE" "unplugged" 0 0 "$_u_tb" "$_u_tsub" "$_u_tsh" "$_u_tusb" "$_u_tpmos" 0 0
+          read_temps_mc
+          trace_row "$_OPT_TRACE" "$_AWAKE" "unplugged" 0 0 "$_t_batt" "$_t_sub" "$_t_shell" "$_t_usb" "$_t_pmos" 0 0
+          _u_fb_mah="$(get_latest_trace_chg_mah)"
+          _u_soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _u_soc="$_V"
+          _u_cc="$(read_charge_counter_mah)"
+          est_on_unplug_or_full "unplug" "$_u_soc" "$_u_cc" "$_u_fb_mah"
           archive_sessions_from_trace latest
           record_health_snap
         fi
@@ -716,7 +1190,7 @@ run_charge_daemon() {
       continue
     fi
 
-    # 刚插电：清零系统可能重置的 factory_mode_state=1，记录时刻并等待 2s 握手稳定
+    # 刚插电：闭合放电锚点、建立充电锚点
     if [ "$_WAS_ONLINE" -eq 0 ]; then
       sanitize_cms_factory_mode
       _WAS_ONLINE=1
@@ -724,41 +1198,40 @@ run_charge_daemon() {
       _SCR_OFF_UP=0
       _ON_STAGE=0; _ON_COOL_CNT=0
       _OFF_STAGE=0; _OFF_COOL_CNT=0
-      log_msg "plugged in (awake=$_AWAKE), waiting protocol handshake"
+      _p_soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _p_soc="$_V"
+      _p_cc="$(read_charge_counter_mah)"
+      est_on_plug_in "$_p_soc" "$_p_cc"
+      log_msg "plugged in (tier=$CAP_TIER awake=$_AWAKE soc=${_p_soc}% cc=${_p_cc}mAh)"
     fi
 
-    # 协议门禁与满电深睡退避（砍掉过夜与 5V 慢充无效唤醒）
     _fchg=0
-    if rd_one /sys/class/cms_class/fastchg_is_ok && [ "$_V" = "1" ]; then
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/fastchg_is_ok" && [ "$_V" = "1" ]; then
       _fchg=1
     fi
     _vbus=0
-    if rd_one /sys/class/power_supply/usb/voltage_now && is_uint "$_V"; then
-      _vbus="$_V"
-    fi
+    rd_one "$PSY_ROOT/$PSY_USB/voltage_now" && is_uint "$_V" && _vbus="$_V"
     _bst=""
-    rd_one /sys/class/power_supply/battery/status && _bst="$_V"
+    rd_one "$PSY_ROOT/$PSY_BAT/status" && _bst="$_V"
     _soc_now=0
-    rd_one /sys/class/power_supply/battery/capacity && is_uint "$_V" && _soc_now="$_V"
+    rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _soc_now="$_V"
     _bi_now=0
-    rd_one /sys/class/power_supply/battery/current_now && is_int "$_V" && _bi_now="$_V"
+    rd_one "$PSY_ROOT/$PSY_BAT/current_now" && is_int "$_V" && _bi_now="$_V"
     _bma_abs=$((_bi_now / 1000))
     [ "$_bma_abs" -lt 0 ] && _bma_abs=$((- _bma_abs))
 
-    # 满电态：Battery Status == Full 或 (SOC>=99 且 电流<500mA 且非快充) -> 释放 USER_IBAT 并 30s 深睡
+    # 满电态：释放 USER_IBAT 并 30s 深睡
     if [ "$_bst" = "Full" ] || { [ "$_soc_now" -ge 99 ] && [ "$_bma_abs" -lt 500 ] && [ "$_fchg" -eq 0 ]; }; then
       vot_release
       _LAST_ACT=0; _LAST_VAL=0
       if [ "$_LAST_PHASE" != "full_done" ]; then
         _LAST_PHASE="full_done"
-        log_msg "battery full (soc=${_soc_now}% status=${_bst:-none}) -> released USER_IBAT, 30s sleep"
+        log_msg "battery full (soc=${_soc_now}% status=${_bst:-none}) -> 30s sleep"
         write_state_snap "$_MODE" "full_done" "$_AWAKE" 0 0 0 1 0 "none" "$_UP"
-        _f_tb=0; rd_one /sys/class/power_supply/battery/temp && is_int "$_V" && _f_tb=$((_V * 100))
-        _f_tsub=0; rd_one /sys/class/power_supply/sm_bms_sub/temp && is_int "$_V" && _f_tsub=$((_V * 100))
-        _f_tsh=0; [ -n "$TZ_SHELL_PATH" ] && rd_one "$TZ_SHELL_PATH" && is_int "$_V" && _f_tsh="$_V"
-        _f_tusb=0; [ -n "$TZ_USB_PATH" ] && rd_one "$TZ_USB_PATH" && is_int "$_V" && _f_tusb="$_V"
-        _f_tpmos=0; rd_one /sys/class/cms_class/chg_pmos_temp && is_int "$_V" && _f_tpmos=$((_V * 100))
-        trace_row "$_OPT_TRACE" "$_AWAKE" "full_done" 0 0 "$_f_tb" "$_f_tsub" "$_f_tsh" "$_f_tusb" "$_f_tpmos" 1 0
+        read_temps_mc
+        trace_row "$_OPT_TRACE" "$_AWAKE" "full_done" 0 0 "$_t_batt" "$_t_sub" "$_t_shell" "$_t_usb" "$_t_pmos" 1 0
+        _f_fb_mah="$(get_latest_trace_chg_mah)"
+        _f_cc="$(read_charge_counter_mah)"
+        est_on_unplug_or_full "full" "$_soc_now" "$_f_cc" "$_f_fb_mah"
         archive_sessions_from_trace latest
         record_health_snap
       fi
@@ -768,12 +1241,37 @@ run_charge_daemon() {
       continue
     fi
 
+    # 通用只读监测安全模式：不写任何调流节点，仅按 10s 采样功率曲线与温升
+    if [ "$CAP_TIER" != "pd2303_full" ]; then
+      read_temps_mc
+      _phase="monitor_chg"
+      if [ "$_phase" != "$_LAST_PHASE" ]; then
+        _LAST_PHASE="$_phase"
+        write_state_snap "monitor" "$_phase" "$_AWAKE" 0 0 0 1 "$_fchg" "none" "$_UP"
+        trace_row "$_OPT_TRACE" "$_AWAKE" "$_phase" 0 0 "$_t_batt" "$_t_sub" "$_t_shell" "$_t_usb" "$_t_pmos" 1 "$_fchg"
+        _TRACE_NEXT_UP=$((_UP + 10))
+      elif [ "$_UP" -ge "$_TRACE_NEXT_UP" ]; then
+        trace_row "$_OPT_TRACE" "$_AWAKE" "$_phase" 0 0 "$_t_batt" "$_t_sub" "$_t_shell" "$_t_usb" "$_t_pmos" 1 "$_fchg"
+        _TRACE_NEXT_UP=$((_UP + 10))
+      fi
+      [ "$_D_STOP" -ne 0 ] && break
+      sleep 5 &
+      _D_SPID=$!; wait "$_D_SPID" 2>/dev/null; _D_SPID=""
+      continue
+    fi
+
+    # PD2303 协议门禁（等待快充握手；5V 慢充仍保留 10s 曲线采样以便历史统计）
     if [ $((_UP - _PLUG_UP)) -lt 2 ] || { [ "$_fchg" -eq 0 ] && [ "$_vbus" -lt 7500000 ]; }; then
       vot_release
       _LAST_ACT=0; _LAST_VAL=0
       if [ "$_LAST_PHASE" != "wait_proto" ]; then
         _LAST_PHASE="wait_proto"
         write_state_snap "$_MODE" "wait_proto" "$_AWAKE" 0 0 0 1 "$_fchg" "none" "$_UP"
+      fi
+      if [ $((_UP - _PLUG_UP)) -ge 10 ] && [ "$_UP" -ge "$_TRACE_NEXT_UP" ]; then
+        read_temps_mc
+        trace_row "$_OPT_TRACE" "$_AWAKE" "wait_proto" 0 0 "$_t_batt" "$_t_sub" "$_t_shell" "$_t_usb" "$_t_pmos" 1 "$_fchg"
+        _TRACE_NEXT_UP=$((_UP + 15))
       fi
       _wiv=2
       [ $((_UP - _PLUG_UP)) -ge 30 ] && _wiv=15
@@ -783,31 +1281,8 @@ run_charge_daemon() {
       continue
     fi
 
-    # 读取四路温度（全零 fork，单位统一为 m°C）
-    _t_batt=0
-    if rd_one /sys/class/power_supply/battery/temp && is_int "$_V"; then
-      _t_batt=$((_V * 100))
-    fi
-    _t_sub=0
-    if rd_one /sys/class/power_supply/sm_bms_sub/temp && is_int "$_V"; then
-      _t_sub=$((_V * 100))
-    fi
-    _t_shell=0
-    if [ -n "$TZ_SHELL_PATH" ] && rd_one "$TZ_SHELL_PATH" && is_int "$_V"; then
-      _t_shell="$_V"
-    fi
-    _t_usb=0
-    if [ -n "$TZ_USB_PATH" ] && rd_one "$TZ_USB_PATH" && is_int "$_V"; then
-      _t_usb="$_V"
-    elif rd_one /sys/class/power_supply/usb/temp && is_int "$_V"; then
-      _t_usb=$((_V * 100))
-    fi
-    _t_pmos=0
-    if rd_one /sys/class/cms_class/chg_pmos_temp && is_int "$_V"; then
-      _t_pmos=$((_V * 100))
-    fi
+    read_temps_mc
 
-    # 判定有效熄屏（必须连续灭屏 >= off_delay 秒，亮屏 0 延迟即时切换）
     _eff_awake=1
     if [ "$_AWAKE" -eq 0 ]; then
       if [ "$_SCR_OFF_UP" -eq 0 ]; then
@@ -821,27 +1296,19 @@ run_charge_daemon() {
       _eff_awake=1
     fi
 
-    _tgt_act=0
-    _tgt_val=0
-    _phase=""
-    _stage=0
+    _tgt_act=0; _tgt_val=0; _phase=""; _stage=0
 
     if [ "$_MODE" != "turbo" ] && [ "$_eff_awake" -eq 1 ]; then
-      # ---------- 亮屏模式：温和防卡（守 tz_shell_tmax < 40°C + 副芯纳入 + 硬红线强压不撤阀）----------
       _OFF_STAGE=0; _OFF_COOL_CNT=0
-
-      # 硬红线优先：绝不撤阀放飞原厂快充！强压最低保护档 (on_hard_scale=25, ~1.35A / 6-10W)
       if [ "$_t_batt" -ge 44500 ] || [ "$_t_sub" -ge 48000 ] || [ "$_t_usb" -ge 56000 ]; then
         _ON_STAGE=3; _ON_COOL_CNT=0
         _tgt_act=1; _tgt_val="$_ON_SH"; _stage=9; _phase="on_hard_cap"
       else
-        # 综合外壳、主芯、副芯(折算 -3.0°C) 三路取最高，防副芯先烫手
         _t_use="$_t_shell"
         [ "$_t_batt" -gt "$_t_use" ] && _t_use="$_t_batt"
         _t_sub_adj=$((_t_sub - 3000))
         [ "$_t_sub_adj" -gt "$_t_use" ] && _t_use="$_t_sub_adj"
 
-        # 立即升级档位（0 延迟防温升冲过头）
         _want_st="$_ON_STAGE"
         if [ "$_t_use" -ge 39800 ]; then
           [ "$_want_st" -lt 3 ] && _want_st=3
@@ -852,10 +1319,8 @@ run_charge_daemon() {
         fi
 
         if [ "$_want_st" -gt "$_ON_STAGE" ]; then
-          _ON_STAGE="$_want_st"
-          _ON_COOL_CNT=0
+          _ON_STAGE="$_want_st"; _ON_COOL_CNT=0
         elif [ "$_ON_STAGE" -gt 0 ]; then
-          # 降温滞回 1.5°C 且持续 4 拍（8s）才回升一档
           _cool_ok=0
           case "$_ON_STAGE" in
             3) [ "$_t_use" -lt 38300 ] && _cool_ok=1 ;;
@@ -865,8 +1330,7 @@ run_charge_daemon() {
           if [ "$_cool_ok" -eq 1 ]; then
             _ON_COOL_CNT=$((_ON_COOL_CNT + 1))
             if [ "$_ON_COOL_CNT" -ge 4 ]; then
-              _ON_STAGE=$((_ON_STAGE - 1))
-              _ON_COOL_CNT=0
+              _ON_STAGE=$((_ON_STAGE - 1)); _ON_COOL_CNT=0
             fi
           else
             _ON_COOL_CNT=0
@@ -883,14 +1347,10 @@ run_charge_daemon() {
         esac
       fi
     else
-      # ---------- 熄屏模式 / 全极速模式 (turbo) ----------
       _ON_STAGE=0; _ON_COOL_CNT=0
-
       if [ "$_MODE" = "cool" ]; then
-        # 仅亮屏防卡模式：熄屏交回原厂
         _tgt_act=0; _tgt_val=0; _stage=0; _phase="screen_off_stock"
       else
-        # 智能双态熄屏 / 全极速模式：拉满 80W + 四传感器梯度压流（3级红线强压低档，绝不撤阀反飙）
         _want_st="$_OFF_STAGE"
         if [ "$_t_batt" -ge 45500 ] || [ "$_t_sub" -ge 48500 ] || [ "$_t_usb" -ge 58000 ] || [ "$_t_pmos" -ge 68000 ]; then
           [ "$_want_st" -lt 3 ] && _want_st=3
@@ -901,10 +1361,8 @@ run_charge_daemon() {
         fi
 
         if [ "$_want_st" -gt "$_OFF_STAGE" ]; then
-          _OFF_STAGE="$_want_st"
-          _OFF_COOL_CNT=0
+          _OFF_STAGE="$_want_st"; _OFF_COOL_CNT=0
         elif [ "$_OFF_STAGE" -gt 0 ]; then
-          # 降温滞回 1.8°C 且持续 6 拍（12s）平滑回升
           _cool_ok=0
           case "$_OFF_STAGE" in
             3) [ "$_t_batt" -lt 43700 ] && [ "$_t_sub" -lt 46700 ] && [ "$_t_usb" -lt 55500 ] && [ "$_t_pmos" -lt 65000 ] && _cool_ok=1 ;;
@@ -914,8 +1372,7 @@ run_charge_daemon() {
           if [ "$_cool_ok" -eq 1 ]; then
             _OFF_COOL_CNT=$((_OFF_COOL_CNT + 1))
             if [ "$_OFF_COOL_CNT" -ge 6 ]; then
-              _OFF_STAGE=$((_OFF_STAGE - 1))
-              _OFF_COOL_CNT=0
+              _OFF_STAGE=$((_OFF_STAGE - 1)); _OFF_COOL_CNT=0
             fi
           else
             _OFF_COOL_CNT=0
@@ -935,7 +1392,6 @@ run_charge_daemon() {
       fi
     fi
 
-    # 执行写入（仅状态/目标变化或被内核改写时才写）
     if [ "$_tgt_act" -eq 1 ]; then
       vot_apply "$_tgt_val"
     else
@@ -963,19 +1419,16 @@ run_charge_daemon() {
   vot_release
   write_state_snap "$_MODE" "stopped" 0 0 0 0 0 0 "none" 0
   release_lock_dir "$DAEMON_LOCK"
-  log_msg "daemon exited cleanly pid=$$ (USER_IBAT released)"
+  log_msg "daemon exited cleanly pid=$$"
   exit 0
 }
 
 # ------------------------------------------------------------------------------
-# 7. CLI 控制动作（严格串行 ctl.lock）
+# 9. CLI 控制动作（严格串行 ctl.lock）
 # ------------------------------------------------------------------------------
 do_start_or_reload() {
   ensure_cfg
-  ensure_debugfs || {
-    printf 'ERR|未检测到 pmic-votable/USER_IBAT 节点\n'
-    return 1
-  }
+  ensure_hw_cache
   detect_conflicts
   if [ -n "$CONFLICTS" ]; then
     vot_release
@@ -989,18 +1442,28 @@ do_start_or_reload() {
     stop_daemon_verified
     vot_release
     write_state_snap "stock" "stock" 0 0 0 0 0 0 "none" 0
-    update_mod_desc "[原厂直通] 已安全释放 USER_IBAT，完全由系统原厂控充（0 常驻）"
-    printf 'OK|已切换至原厂直通并释放 USER_IBAT\n'
+    if [ "$CAP_TIER" = "pd2303_full" ]; then
+      update_mod_desc "[原厂直通] 已安全释放 USER_IBAT，完全由系统原厂控充（0 常驻）"
+      printf 'OK|已切换至原厂直通并释放 USER_IBAT\n'
+    else
+      update_mod_desc "[监测已停] 通用只读监测守护已停止（0 常驻）"
+      printf 'OK|已停止监测守护（0 常驻）\n'
+    fi
     return 0
   fi
 
   if verify_owner_alive "$DAEMON_LOCK/owner" "charge_ctl.sh daemon"; then
     kill -HUP "$_VERIFIED_PID" 2>/dev/null
-    _lbl="智能双态"
-    [ "$_m" = "turbo" ] && _lbl="全极速满血"
-    [ "$_m" = "cool" ] && _lbl="仅亮屏防卡"
-    update_mod_desc "[运行中·${_lbl}] 亮屏稳压/全极速可选 | 四路硬件安全红线 | PID $_VERIFIED_PID"
-    printf 'OK|配置已热更新（守护 PID=%s）\n' "$_VERIFIED_PID"
+    if [ "$CAP_TIER" = "pd2303_full" ]; then
+      _lbl="智能双态"
+      [ "$_m" = "turbo" ] && _lbl="全极速满血"
+      [ "$_m" = "cool" ] && _lbl="仅亮屏防卡"
+      update_mod_desc "[运行中·${_lbl}] PD2303双态控温 | 三轨健康度 | PID $_VERIFIED_PID"
+      printf 'OK|配置已热更新（守护 PID=%s）\n' "$_VERIFIED_PID"
+    else
+      update_mod_desc "[运行中·通用监测] 单/双电芯自适应 | 三轨健康度与曲线 | PID $_VERIFIED_PID"
+      printf 'OK|通用安全监测守护已刷新（PID=%s）\n' "$_VERIFIED_PID"
+    fi
     return 0
   fi
 
@@ -1009,11 +1472,16 @@ do_start_or_reload() {
   _w=0
   while [ "$_w" -lt 10 ]; do
     if verify_owner_alive "$DAEMON_LOCK/owner" "charge_ctl.sh daemon"; then
-      _lbl="智能双态"
-      [ "$_m" = "turbo" ] && _lbl="全极速满血"
-      [ "$_m" = "cool" ] && _lbl="仅亮屏防卡"
-      update_mod_desc "[运行中·${_lbl}] 亮屏稳压/全极速可选 | 四路硬件安全红线 | PID $_VERIFIED_PID"
-      printf 'OK|双态充电守护已启动（PID=%s）\n' "$_VERIFIED_PID"
+      if [ "$CAP_TIER" = "pd2303_full" ]; then
+        _lbl="智能双态"
+        [ "$_m" = "turbo" ] && _lbl="全极速满血"
+        [ "$_m" = "cool" ] && _lbl="仅亮屏防卡"
+        update_mod_desc "[运行中·${_lbl}] PD2303双态控温 | 三轨健康度 | PID $_VERIFIED_PID"
+        printf 'OK|双态充电守护已启动（PID=%s）\n' "$_VERIFIED_PID"
+      else
+        update_mod_desc "[运行中·通用监测] 单/双电芯自适应 | 三轨健康度与曲线 | PID $_VERIFIED_PID"
+        printf 'OK|通用安全监测守护已启动（PID=%s）\n' "$_VERIFIED_PID"
+      fi
       return 0
     fi
     sleep 1
@@ -1025,32 +1493,107 @@ do_start_or_reload() {
 
 do_revert() {
   ensure_cfg
+  ensure_hw_cache
   cfg_set mode stock
   stop_daemon_verified
   sanitize_cms_factory_mode
   vot_release
   write_state_snap "stock" "stock" 0 0 0 0 0 0 "none" 0
-  log_msg "revert -> stock mode, USER_IBAT force_active=0"
-  update_mod_desc "[已恢复原厂] 已停止守护并彻底释放 USER_IBAT（0 常驻）"
-  printf 'OK|已安全恢复原厂充电控制\n'
+  log_msg "revert -> stock mode (tier=$CAP_TIER)"
+  if [ "$CAP_TIER" = "pd2303_full" ]; then
+    update_mod_desc "[已恢复原厂] 已停止守护并彻底释放 USER_IBAT（0 常驻）"
+    printf 'OK|已安全恢复原厂充电控制\n'
+  else
+    update_mod_desc "[已停止监测] 通用只读监测已停止（0 常驻）"
+    printf 'OK|已停止通用监测守护\n'
+  fi
 }
 
-# 格式化 0.1°C 或 m°C 为 xx.x
-fmt_mc() {
-  _fm="$1"
-  is_int "$_fm" || { printf '-'; return; }
-  _neg=""
-  if [ "$_fm" -lt 0 ]; then
-    _neg="-"
-    _fm=$((- _fm))
+# ------------------------------------------------------------------------------
+# 10. 实时状态、协议/瓶颈诊断、ETA 与充电速度输出
+# ------------------------------------------------------------------------------
+detect_proto_label() {
+  _dp_on="$1"; _dp_fchg="$2"; _dp_adap="$3"; _dp_umv="$4"; _dp_inw10="$5"
+  if [ "$_dp_on" != "1" ]; then
+    printf '未插线'; return 0
   fi
-  _d=$((_fm / 100))
-  printf '%s%d.%d' "$_neg" "$((_d / 10))" "$((_d % 10))"
+  if [ "$_dp_fchg" = "1" ]; then
+    if is_uint "$_dp_adap" && [ "$_dp_adap" -gt 0 ]; then
+      printf 'VFCP 快充 · %sW' "$_dp_adap"
+    else
+      printf 'VFCP 闪充'
+    fi
+    return 0
+  fi
+  _ut=""
+  if rd_line "$PSY_ROOT/$PSY_USB/usb_type"; then
+    case "$_V" in
+      *'['*']'*)
+        _ut="${_V#*\[}"
+        _ut="${_ut%%\]*}"
+        ;;
+      *) _ut="$_V" ;;
+    esac
+  fi
+  if [ -z "$_ut" ] || [ "$_ut" = "Unknown" ]; then
+    rd_one "$PSY_ROOT/$PSY_USB/type" && _ut="$_V"
+  fi
+  case "$_ut" in
+    PD_PPS) printf 'PD PPS 快充' ;;
+    PD|PD_DRP|USB_PD) printf 'USB PD 快充' ;;
+    USB_HVDCP*|HVDCP*) printf 'QC 高压快充' ;;
+    SDP|USB)
+      if [ "$_dp_umv" -ge 7500 ]; then printf '高压快充'
+      else printf 'USB 慢充 (SDP)'
+      fi
+      ;;
+    CDP) printf 'USB 常规 (CDP)' ;;
+    DCP|USB_DCP)
+      if [ "$_dp_umv" -ge 7500 ]; then printf '高压快充'
+      elif [ "$_dp_inw10" -ge 120 ]; then printf '快充 (%sV)' "$((_dp_umv / 1000))"
+      else printf '常规 5V (DCP)'
+      fi
+      ;;
+    *)
+      if [ "$_dp_umv" -ge 7500 ]; then printf '高压快充'
+      elif [ "$_dp_inw10" -ge 150 ]; then printf '快充中'
+      else printf '常规充电'
+      fi
+      ;;
+  esac
+}
+
+detect_bottleneck() {
+  _db_on="$1"; _db_ph="$2"; _db_soc="$3"; _db_inw10="$4"; _db_fchg="$5"; _db_tier="$6"
+  if [ "$_db_on" != "1" ]; then printf '未插线'; return 0; fi
+  if [ "$_db_ph" = "full_done" ] || [ "$_db_soc" -ge 99 ]; then printf '已充满 / 涓流维护'; return 0; fi
+  case "$_db_ph" in
+    on_hard_cap|*_hard_cap) printf '高温硬保护限流'; return 0 ;;
+    screen_on_warm|screen_on_hot|screen_on_cap) printf '亮屏外壳温控'; return 0 ;;
+    screen_on_cool) printf '亮屏防卡稳温'; return 0 ;;
+    *_guardA|*_guardB) printf '电芯/接口温控降档'; return 0 ;;
+    *_boost)
+      if [ "$_db_soc" -ge 85 ] && [ "$_db_inw10" -lt 180 ]; then printf '高电量 CV 涓流'
+      else printf '满速冲刺中'
+      fi
+      return 0
+      ;;
+  esac
+  if [ "$_db_soc" -ge 85 ] && [ "$_db_inw10" -lt 180 ]; then
+    printf '高电量 CV 涓流'; return 0
+  fi
+  if [ "$_db_fchg" = "0" ] && [ "$_db_inw10" -gt 0 ] && [ "$_db_inw10" -lt 110 ]; then
+    printf '线材/充电头未握手快充'; return 0
+  fi
+  if [ "$_db_tier" != "pd2303_full" ]; then
+    printf '原厂控充 (只读监测)'; return 0
+  fi
+  printf '平稳充电'
 }
 
 do_status_ui() {
   ensure_cfg
-  ensure_tz_cache
+  ensure_hw_cache
   detect_conflicts
   _mode="$(cfg_get mode smart)"
   _dpid=0
@@ -1058,46 +1601,68 @@ do_status_ui() {
     _dpid="$_VERIFIED_PID"
   fi
 
-  _online=0; rd_one /sys/class/power_supply/usb/online && _online="$_V"
-  _fchg=0; rd_one /sys/class/cms_class/fastchg_is_ok && _fchg="$_V"
-  _adap=0; rd_one /sys/class/cms_class/adapter_power && _adap="$_V"
-  _soc=0; rd_one /sys/class/power_supply/battery/capacity && _soc="$_V"
-  _bst="-"; rd_one /sys/class/power_supply/battery/status && _bst="$_V"
+  _online=0; read_plugged_online && _online=1
+  _fchg=0; [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/fastchg_is_ok" && _fchg="$_V"
+  _adap=0; [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/adapter_power" && _adap="$_V"
+  _soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _soc="$_V"
+  _bst="-"; rd_one "$PSY_ROOT/$PSY_BAT/status" && _bst="$_V"
 
-  _uv=0; rd_one /sys/class/power_supply/usb/voltage_now && is_int "$_V" && _uv="$_V"
-  _ui=0; rd_one /sys/class/power_supply/usb/current_now && is_int "$_V" && _ui="$_V"
-  _bv=0; rd_one /sys/class/power_supply/battery/voltage_now && is_int "$_V" && _bv="$_V"
-  _bi=0; rd_one /sys/class/power_supply/battery/current_now && is_int "$_V" && _bi="$_V"
-  _subi=0; rd_one /sys/class/power_supply/sm_bms_sub/current_now && is_int "$_V" && _subi="$_V"
+  _uv=0; rd_one "$PSY_ROOT/$PSY_USB/voltage_now" && is_int "$_V" && _uv="$_V"
+  _ui=0; rd_one "$PSY_ROOT/$PSY_USB/current_now" && is_int "$_V" && _ui="$_V"
+  _bv=0; rd_one "$PSY_ROOT/$PSY_BAT/voltage_now" && is_int "$_V" && _bv="$_V"
+  _bi=0; rd_one "$PSY_ROOT/$PSY_BAT/current_now" && is_int "$_V" && _bi="$_V"
+  _subi=0
+  if [ "$CELL_TOPO" = "dual" ] && [ -n "$PSY_SUB" ]; then
+    rd_one "$PSY_ROOT/$PSY_SUB/current_now" && is_int "$_V" && _subi="$_V"
+  fi
 
-  # 功率计算（0.1W 精度，防 32 位溢出先转 mV/mA）
   _umv=$((_uv / 1000))
-  _uma=$((_ui / 1000))
-  [ "$_uma" -lt 0 ] && _uma=$((- _uma))
+  _uma=$((_ui / 1000)); [ "$_uma" -lt 0 ] && _uma=$((- _uma))
   _in_mw=$((_umv * _uma / 1000))
-  _in_w="$((_in_mw / 1000)).$(( (_in_mw % 1000) / 100 ))"
+  _in_w10=$((_in_mw / 100))
+  _in_w="$((_in_w10 / 10)).$((_in_w10 % 10))"
 
   _bmv=$((_bv / 1000))
   _bma=$((_bi / 1000))
-  _bma_abs="$_bma"
-  [ "$_bma_abs" -lt 0 ] && _bma_abs=$((- _bma_abs))
+  _bma_abs="$_bma"; [ "$_bma_abs" -lt 0 ] && _bma_abs=$((- _bma_abs))
   _bat_mw=$((_bmv * _bma_abs / 1000))
   _bat_w="$((_bat_mw / 1000)).$(( (_bat_mw % 1000) / 100 ))"
 
-  _tb=0; rd_one /sys/class/power_supply/battery/temp && is_int "$_V" && _tb=$((_V * 100))
-  _tsub=0; rd_one /sys/class/power_supply/sm_bms_sub/temp && is_int "$_V" && _tsub=$((_V * 100))
-  _tsh=0; [ -n "$TZ_SHELL_PATH" ] && rd_one "$TZ_SHELL_PATH" && is_int "$_V" && _tsh="$_V"
-  _tusb=0
-  if [ -n "$TZ_USB_PATH" ] && rd_one "$TZ_USB_PATH" && is_int "$_V"; then
-    _tusb="$_V"
-  elif rd_one /sys/class/power_supply/usb/temp && is_int "$_V"; then
-    _tusb=$((_V * 100))
+  # 估算实时充电速度 (%/10min) + 满电 ETA，以及未插线时放电预计续航 (分钟) + 耗电速率 (%/h)
+  _eta_min=0
+  _chg_spd="0.0"
+  _dis_eta=0
+  _dis_ph="0.0"
+  _ref_cap="$DESIGN_TYP"
+  if rd_one "$PSY_ROOT/$PSY_BAT/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+    _cf_m="$(norm_mah "$_V")"
+    [ "$_cf_m" -ge 1000 ] && [ "$_cf_m" -le 15000 ] && _ref_cap="$_cf_m"
   fi
-  _tpmos=0; rd_one /sys/class/cms_class/chg_pmos_temp && is_int "$_V" && _tpmos=$((_V * 100))
+  if [ "$_online" -eq 1 ] && [ "$_bst" != "Full" ] && [ "$_soc" -lt 100 ] && [ "$_bma_abs" -ge 100 ]; then
+    _rem_mah=$((_ref_cap * (100 - _soc) / 100))
+    _eta_min=$((_rem_mah * 60 / _bma_abs))
+    if [ "$_soc" -ge 80 ]; then
+      _eta_min=$((_eta_min * 135 / 100))
+    else
+      _eta_min=$((_eta_min + 8))
+    fi
+    [ "$_eta_min" -lt 1 ] && _eta_min=1
+    [ "$_eta_min" -gt 600 ] && _eta_min=600
+    _spd10=$((_bma_abs * 1000 / (_ref_cap * 6)))
+    _chg_spd="$((_spd10 / 10)).$((_spd10 % 10))"
+  elif [ "$_online" -eq 0 ] && [ "$_soc" -gt 0 ] && [ "$_bma_abs" -ge 50 ]; then
+    _rem_mah=$((_ref_cap * _soc / 100))
+    _dis_eta=$((_rem_mah * 60 / _bma_abs))
+    [ "$_dis_eta" -lt 1 ] && _dis_eta=1
+    [ "$_dis_eta" -gt 2880 ] && _dis_eta=2880
+    _dph=$((_bma_abs * 1000 / _ref_cap))
+    _dis_ph="$((_dph / 10)).$((_dph % 10))"
+  fi
 
-  _va="-"; rd_one "$VOT_ACT" && _va="$_V"
-  _vv="-"; rd_one "$VOT_VAL" && _vv="$_V"
-  _fcc="-"
+  read_temps_mc
+  _va="-"; [ "$CAP_TIER" = "pd2303_full" ] && rd_one "$VOT_ACT" && _va="$_V"
+  _vv="-"; [ "$CAP_TIER" = "pd2303_full" ] && rd_one "$VOT_VAL" && _vv="$_V"
+  _fcc="0"
   if [ -r "$VOT_ROOT/DCHG_FCC/status" ]; then
     _fcc="$(grep -m1 "effective=" "$VOT_ROOT/DCHG_FCC/status" 2>/dev/null | sed 's/.*v=//')"
   fi
@@ -1113,10 +1678,14 @@ do_status_ui() {
     is_uint "$_tr_rows" && [ "$_tr_rows" -gt 0 ] && _tr_rows=$((_tr_rows - 1)) || _tr_rows=0
   fi
 
-  printf 'MODE=%s;;DPID=%s;;CONFLICT=%s;;ONLINE=%s;;FCHG=%s;;ADAP=%s;;SOC=%s;;BST=%s;;UMV=%s;;UMA=%s;;INW=%s;;BMV=%s;;BMA=%s;;BATW=%s;;SUBMA=%s;;TB=%s;;TSUB=%s;;TSH=%s;;TUSB=%s;;TPMOS=%s;;VA=%s;;VV=%s;;FCC=%s;;PHASE=%s;;SCR=%s;;ONS0=%s;;OFFS0=%s;;TR=%s;;TRROWS=%s;;END=ok\n' \
-    "$_mode" "$_dpid" "${CONFLICTS:-none}" "$_online" "$_fchg" "$_adap" "$_soc" "$_bst" \
+  _proto="$(detect_proto_label "$_online" "$_fchg" "$_adap" "$_umv" "$_in_w10")"
+  _bneck="$(detect_bottleneck "$_online" "$_phase" "$_soc" "$_in_w10" "$_fchg" "$CAP_TIER")"
+
+  printf 'MODE=%s;;TIER=%s;;TOPO=%s;;MODEL=%s;;HAS_PMOS=%s;;TZ_SH_NAME=%s;;DPID=%s;;CONFLICT=%s;;ONLINE=%s;;FCHG=%s;;ADAP=%s;;PROTO=%s;;BNECK=%s;;ETA=%s;;SPD10=%s;;DIS_ETA=%s;;DIS_PH=%s;;SOC=%s;;BST=%s;;UMV=%s;;UMA=%s;;INW=%s;;BMV=%s;;BMA=%s;;BATW=%s;;SUBMA=%s;;TB=%s;;TSUB=%s;;TSH=%s;;TUSB=%s;;TPMOS=%s;;VA=%s;;VV=%s;;FCC=%s;;PHASE=%s;;SCR=%s;;ONS0=%s;;OFFS0=%s;;TR=%s;;TRROWS=%s;;END=ok\n' \
+    "$_mode" "$CAP_TIER" "$CELL_TOPO" "$HW_MODEL" "$HAS_PMOS" "$TZ_SHELL_NAME" "$_dpid" "${CONFLICTS:-none}" \
+    "$_online" "$_fchg" "$_adap" "$_proto" "$_bneck" "$_eta_min" "$_chg_spd" "$_dis_eta" "$_dis_ph" "$_soc" "$_bst" \
     "$_umv" "$_uma" "$_in_w" "$_bmv" "$_bma" "$_bat_w" "$((_subi / 1000))" \
-    "$(fmt_mc "$_tb")" "$(fmt_mc "$_tsub")" "$(fmt_mc "$_tsh")" "$(fmt_mc "$_tusb")" "$(fmt_mc "$_tpmos")" \
+    "$(fmt_mc "$_t_batt")" "$(fmt_mc "$_t_sub")" "$(fmt_mc "$_t_shell")" "$(fmt_mc "$_t_usb")" "$(fmt_mc "$_t_pmos")" \
     "$_va" "$_vv" "${_fcc:-0}" "$_phase" "$_scr" "$_on_s0" "$_off_s0" "$_opt_tr" "$_tr_rows"
 }
 
@@ -1124,15 +1693,22 @@ do_status_human() {
   _raw="$(do_status_ui)"
   eval "$(printf '%s' "$_raw" | sed 's/;;/\n/g' | grep -E '^[A-Z0-9_]+=' | sed 's/=/="/;s/$/"/')"
   echo "=============================================="
-  echo "  X Fold3 双态智能充电 (pd2303_charge v1.1.0)"
+  echo "  双态智能充电 & 三轨健康度 (pd2303_charge v1.2.1)"
   echo "=============================================="
+  echo "适配模式 : ${TIER:-monitor_only} | 电芯拓扑: ${TOPO:-single} | 机型: ${MODEL:--}"
   echo "运行模式 : ${MODE:-smart} | 守护 PID: ${DPID:-0} | 冲突: ${CONFLICT:-none}"
-  echo "充电阶段 : ${PHASE:-idle} | 屏幕态: $([ "${SCR:-0}" = "1" ] && echo 亮屏 || echo 熄屏) | 协议: $([ "${FCHG:-0}" = "1" ] && echo VFCP快充 || echo 普通) (${ADAP:-0}W)"
+  echo "充电状态 : ${PHASE:-idle} | 协议: ${PROTO:--} | 瓶颈: ${BNECK:--}"
   echo "实时输入 : ${INW:-0.0}W (${UMV:-0}mV × ${UMA:-0}mA) | 电量: ${SOC:-0}% (${BST:--})"
-  echo "电池端   : ${BATW:-0.0}W (${BMV:-0}mV, 总 ${BMA:-0}mA / 副芯 ${SUBMA:-0}mA)"
-  echo "四路温度 : 主芯 ${TB:--}°C | 副芯 ${TSUB:--}°C | 外壳 ${TSH:--}°C | USB ${TUSB:--}°C | PMOS ${TPMOS:--}°C"
-  echo "投票真值 : USER_IBAT(active=${VA:--}, scale=${VV:--}%) | DCHG_FCC=${FCC:--}mA"
-  echo "曲线采样 : $([ "${TR:-1}" = "1" ] && echo 开启 || echo 关闭) (${TRROWS:-0} 条 -> /data/adb/pd2303_charge/charge_trace.csv)"
+  if [ "${ONLINE:-0}" = "1" ]; then
+    echo "电池端   : ${BATW:-0.0}W (${BMV:-0}mV, 总 ${BMA:-0}mA) | 速度: ${SPD10:-0.0}%/10m | 满电ETA: ${ETA:-0}min"
+  else
+    echo "电池端   : ${BATW:-0.0}W (${BMV:-0}mV, 总 ${BMA:-0}mA) | 耗电: ${DIS_PH:-0.0}%/h | 预计续航: ${DIS_ETA:-0}min"
+  fi
+  echo "温度采样 : 电池 ${TB:--}°C | 副芯 ${TSUB:--}°C | ${TZ_SH_NAME:-外壳} ${TSH:--}°C | USB ${TUSB:--}°C | PMOS ${TPMOS:--}°C"
+  if [ "$TIER" = "pd2303_full" ]; then
+    echo "投票真值 : USER_IBAT(active=${VA:--}, scale=${VV:--}%) | DCHG_FCC=${FCC:--}mA"
+  fi
+  echo "曲线采样 : $([ "${TR:-1}" = "1" ] && echo 开启 || echo 关闭) (${TRROWS:-0} 条)"
 }
 
 do_log_ui() {
@@ -1144,7 +1720,71 @@ do_log_ui() {
   fi
 }
 
-# 充电功率/温度曲线数据接口（专供 WebUI 离线绘图，支持 session=最近一场全程 / recent=最近60点约10分钟）
+do_export_diag() {
+  ensure_cfg
+  ensure_hw_cache
+  _out_dir="${CHARGE_EXPORT_DIR:-/sdcard/Download}"
+  if [ ! -d "$_out_dir" ]; then
+    if [ -d "/storage/emulated/0/Download" ]; then
+      _out_dir="/storage/emulated/0/Download"
+    else
+      mkdir -p "$_out_dir" 2>/dev/null || _out_dir="$STATEDIR"
+    fi
+  fi
+  _ts="$(date '+%Y%m%d_%H%M%S' 2>/dev/null)"
+  [ -n "$_ts" ] || _ts="diag"
+  _stage="$STATEDIR/.diag_export.$$"
+  rm -rf "$_stage" 2>/dev/null
+  mkdir -p "$_stage" 2>/dev/null || {
+    printf 'ERR|无法创建临时导出目录\n'
+    return 1
+  }
+
+  {
+    echo "=== pd2303_charge v1.2.1 diagnostic snapshot ($_ts) ==="
+    echo "--- status_human ---"
+    do_status_human
+    echo ""
+    echo "--- status_ui ---"
+    do_status_ui
+    echo ""
+    echo "--- health_ui ---"
+    do_health_ui
+    echo ""
+    echo "--- sessions_ui ---"
+    do_sessions_ui
+    echo ""
+    echo "--- power_supply list ---"
+    ls -1 "$PSY_ROOT" 2>/dev/null
+  } > "$_stage/snapshot.txt" 2>/dev/null
+
+  for _f in run.log run.log.1 hw.cache config.conf state.conf est_health.conf health_history.tsv sessions.tsv charge_trace.csv; do
+    [ -r "$STATEDIR/$_f" ] && cp -f "$STATEDIR/$_f" "$_stage/$_f" 2>/dev/null
+  done
+
+  _out_file="$_out_dir/pd2303_charge_diag_${_ts}.tar.gz"
+  if tar -czf "$_out_file" -C "$_stage" . 2>/dev/null && [ -s "$_out_file" ]; then
+    chmod 644 "$_out_file" 2>/dev/null
+    rm -rf "$_stage" 2>/dev/null
+    log_msg "exported diagnostic archive -> $_out_file"
+    printf 'OK|已导出至 %s\n' "$_out_file"
+    return 0
+  fi
+
+  _out_txt="$_out_dir/pd2303_charge_diag_${_ts}.txt"
+  if cp -f "$_stage/snapshot.txt" "$_out_txt" 2>/dev/null; then
+    [ -r "$LOG_FILE" ] && { echo ""; echo "--- run.log tail ---"; tail -n 120 "$LOG_FILE"; } >> "$_out_txt" 2>/dev/null
+    chmod 644 "$_out_txt" 2>/dev/null
+    rm -rf "$_stage" 2>/dev/null
+    printf 'OK|已导出文本快照至 %s\n' "$_out_txt"
+    return 0
+  fi
+
+  rm -rf "$_stage" 2>/dev/null
+  printf 'ERR|导出失败，请检查存储目录权限 (%s)\n' "$_out_dir"
+  return 1
+}
+
 do_curve_ui() {
   _scope="$1"
   [ "$_scope" = "recent" ] || _scope="session"
@@ -1152,7 +1792,7 @@ do_curve_ui() {
     printf 'COUNT=0;;END=ok\n'
     return 0
   fi
-  /system/bin/awk -F',' -v scope="$_scope" '
+  "$AWK_BIN" -F',' -v scope="$_scope" '
     NR == 1 { next }
     NF < 22 { next }
     $1 !~ /^[0-9]+$/ { next }
@@ -1198,15 +1838,15 @@ do_curve_ui() {
       peak_in = 0; peak_off = 0; peak_bat = 0; peak_idx = st
       max_tsh = 0; max_tb = 0; max_tsub = 0
       for (i = st; i <= en; i++) {
-        if (row_inw[i] > peak_in) { peak_in = row_inw[i]; peak_idx = i }
-        if (row_scr[i] == "0" && row_inw[i] > peak_off) peak_off = row_inw[i]
+        pw = (row_inw[i] > 0 ? row_inw[i] : row_batw[i])
+        if (pw > peak_in) { peak_in = pw; peak_idx = i }
+        if (row_scr[i] == "0" && pw > peak_off) peak_off = pw
         if (row_batw[i] > peak_bat) peak_bat = row_batw[i]
         if (row_tsh[i] > max_tsh) max_tsh = row_tsh[i]
         if (row_tb[i] > max_tb) max_tb = row_tb[i]
         if (row_tsub[i] > max_tsub) max_tsub = row_tsub[i]
       }
       dur = (row_up[en] - row_up[st]) / 60.0
-      # 均匀抽样至最多 120 点，强制保留起点、峰值点与终点
       max_pts = 120
       out = ""
       out_cnt = 0
@@ -1237,58 +1877,89 @@ do_curve_ui() {
 }
 
 # ------------------------------------------------------------------------------
-# 7.5 精准双电芯电池健康度、一致性体检与长期趋势快照 (v1.1.0)
+# 11. 三轨电池健康度并行采集、交叉诊断、一致性体检与长期趋势 (v1.2.0)
 # ------------------------------------------------------------------------------
 read_health_metrics() {
-  _H_DESIGN_TYP=5500
-  _H_DESIGN_RATED=5400
+  ensure_hw_cache
+  est_load
 
-  _H_SYS_SOH="$(getprop persist.vivo.ui_battery_capacity_value 2>/dev/null)"
-  is_uint "$_H_SYS_SOH" || _H_SYS_SOH=0
+  _H_DESIGN_TYP="$DESIGN_TYP"
+  _H_DESIGN_RATED="$DESIGN_RATED"
+
+  # ① 轨一：原厂健康度 (OEM SOH)
+  _H_T1_AVAIL=0
+  _H_SYS_SOH=0
+  _H_T1_SRC="未暴露"
+  _v_soh="$(getprop_val persist.vivo.ui_battery_capacity_value)"
+  if is_uint "$_v_soh" && [ "$_v_soh" -ge 1 ] && [ "$_v_soh" -le 100 ]; then
+    _H_SYS_SOH="$_v_soh"; _H_T1_AVAIL=1; _H_T1_SRC="vivo 系统标称"
+  elif [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/battery_health_learning_soh" && is_uint "$_V" && [ "$_V" -ge 1 ] && [ "$_V" -le 100 ]; then
+    _H_SYS_SOH="$_V"; _H_T1_AVAIL=1; _H_T1_SRC="vivo 学习健康度"
+  elif rd_one "$PSY_ROOT/$PSY_BAT/soh" && is_uint "$_V" && [ "$_V" -ge 1 ] && [ "$_V" -le 100 ]; then
+    _H_SYS_SOH="$_V"; _H_T1_AVAIL=1; _H_T1_SRC="内核 battery/soh"
+  elif rd_one "$PSY_ROOT/bms/soh" && is_uint "$_V" && [ "$_V" -ge 1 ] && [ "$_V" -le 100 ]; then
+    _H_SYS_SOH="$_V"; _H_T1_AVAIL=1; _H_T1_SRC="内核 bms/soh"
+  elif rd_one "$PSY_ROOT/$PSY_BAT/battery_health" && is_uint "$_V" && [ "$_V" -ge 1 ] && [ "$_V" -le 100 ]; then
+    _H_SYS_SOH="$_V"; _H_T1_AVAIL=1; _H_T1_SRC="内核 battery_health"
+  fi
 
   _H_LEARN_SOH=0
-  rd_one /sys/class/cms_class/battery_health_learning_soh && is_uint "$_V" && _H_LEARN_SOH="$_V"
-  [ "$_H_SYS_SOH" -eq 0 ] && _H_SYS_SOH="$_H_LEARN_SOH"
+  [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/battery_health_learning_soh" && is_uint "$_V" && _H_LEARN_SOH="$_V"
 
   _H_CYCLES=0
-  if rd_one /sys/class/power_supply/battery/cycle_count && is_uint "$_V"; then
+  if rd_one "$PSY_ROOT/$PSY_BAT/cycle_count" && is_uint "$_V"; then
     _H_CYCLES="$_V"
-  elif rd_one /sys/class/cms_class/battery_health_cyclecount && is_uint "$_V"; then
+  elif [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/battery_health_cyclecount" && is_uint "$_V"; then
     _H_CYCLES="$_V"
   fi
   _H_BOARD_CYC=0
-  rd_one /sys/class/cms_class/cycle_count_from_board && is_uint "$_V" && _H_BOARD_CYC="$_V"
+  [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/cycle_count_from_board" && is_uint "$_V" && _H_BOARD_CYC="$_V"
 
   _H_VFLOAT=0
-  if rd_one /sys/class/cms_class/vfloat_voltage && is_uint "$_V" && [ "$_V" -gt 3500 ]; then
+  if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/vfloat_voltage" && is_uint "$_V" && [ "$_V" -gt 3500 ]; then
     _H_VFLOAT="$_V"
-  elif rd_one /sys/class/power_supply/battery/voltage_max && is_uint "$_V" && [ "$_V" -gt 3500000 ]; then
+  elif rd_one "$PSY_ROOT/$PSY_BAT/voltage_max" && is_uint "$_V" && [ "$_V" -gt 3500000 ]; then
+    _H_VFLOAT=$((_V / 1000))
+  elif rd_one "$PSY_ROOT/$PSY_BAT/voltage_max_design" && is_uint "$_V" && [ "$_V" -gt 3500000 ]; then
     _H_VFLOAT=$((_V / 1000))
   fi
 
-  # 双电芯 BMS 实时满充容量（避坑：battery/charge_full_design=4391000 为 QRD 占位值，绝不采用；sm_bms_sub 单位为 mAh）
-  _H_BMS_FCC=0
-  if rd_one /sys/class/power_supply/battery/charge_full && is_uint "$_V" && [ "$_V" -gt 0 ]; then
-    [ "$_V" -gt 100000 ] && _H_BMS_FCC=$((_V / 1000)) || _H_BMS_FCC="$_V"
-  elif rd_one /sys/class/power_supply/battery/bat_fcc && is_uint "$_V"; then
-    _H_BMS_FCC="$_V"
+  # ② 轨二：库仑计 BMS 实时满充容量（防双电芯容量重复翻倍）
+  _H_BMS_FCC=0; _H_MAIN_FCC=0; _H_SUB_FCC=0
+  if rd_one "$PSY_ROOT/$PSY_BAT/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+    _H_BMS_FCC="$(norm_mah "$_V")"
+  elif rd_one "$PSY_ROOT/bms/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+    _H_BMS_FCC="$(norm_mah "$_V")"
+  elif rd_one "$PSY_ROOT/$PSY_BAT/bat_fcc" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+    _H_BMS_FCC="$(norm_mah "$_V")"
   fi
 
-  _H_SUB_FCC=0
-  if rd_one /sys/class/power_supply/sm_bms_sub/charge_full && is_uint "$_V" && [ "$_V" -gt 0 ]; then
-    [ "$_V" -gt 100000 ] && _H_SUB_FCC=$((_V / 1000)) || _H_SUB_FCC="$_V"
+  if [ "$CELL_TOPO" = "dual" ] && [ -n "$PSY_SUB" ]; then
+    if rd_one "$PSY_ROOT/$PSY_SUB/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+      _H_SUB_FCC="$(norm_mah "$_V")"
+    fi
+    if [ "$_H_BMS_FCC" -gt "$_H_SUB_FCC" ] && [ "$_H_SUB_FCC" -gt 0 ]; then
+      _H_MAIN_FCC=$((_H_BMS_FCC - _H_SUB_FCC))
+    elif [ "$_H_BMS_FCC" -eq 0 ] && [ -n "$PSY_MAIN" ]; then
+      if rd_one "$PSY_ROOT/$PSY_MAIN/charge_full" && is_uint "$_V" && [ "$_V" -gt 0 ]; then
+        _H_MAIN_FCC="$(norm_mah "$_V")"
+        _H_BMS_FCC=$((_H_MAIN_FCC + _H_SUB_FCC))
+      fi
+    fi
   fi
 
-  _H_MAIN_FCC=0
-  if [ "$_H_BMS_FCC" -gt "$_H_SUB_FCC" ] && [ "$_H_SUB_FCC" -gt 0 ]; then
-    _H_MAIN_FCC=$((_H_BMS_FCC - _H_SUB_FCC))
+  _H_T2_AVAIL=0
+  _H_BMS_PCT_T="0.0"
+  if [ "$_H_BMS_FCC" -gt 0 ] && [ "$_H_DESIGN_TYP" -gt 0 ]; then
+    _H_T2_AVAIL=1
+    _H_BMS_PCT_T="$(fmt_pct1 "$_H_BMS_FCC" "$_H_DESIGN_TYP")"
   fi
 
-  # 内核库仑计深度放电实测反推容量 (fg_common_info)
+  # PD2303 内核库仑计深度放电参考 (fg_common_info)
   _H_FG_CAP=0; _H_FG_CAP_H=0; _H_FG_DSOC=0; _H_FG_PASS=0
-  if [ -r /sys/class/power_supply/fg_common/fg_common_info ]; then
+  if [ -r "$PSY_ROOT/fg_common/fg_common_info" ]; then
     _fg_raw=""
-    IFS= read -r _fg_raw < /sys/class/power_supply/fg_common/fg_common_info 2>/dev/null
+    IFS= read -r _fg_raw < "$PSY_ROOT/fg_common/fg_common_info" 2>/dev/null
     if [ -n "$_fg_raw" ]; then
       _oifs="$IFS"; IFS=','
       set -- $_fg_raw
@@ -1300,76 +1971,137 @@ read_health_metrics() {
     fi
   fi
 
-  # 计算百分比（0.1% 精度字符串）
-  _H_FG_PCT_T="0.0"; _H_FG_PCT_R="0.0"; _H_BMS_PCT_T="0.0"
-  if [ "$_H_FG_CAP" -gt 0 ]; then
-    _t=$((_H_FG_CAP * 1000 / _H_DESIGN_TYP))
-    _H_FG_PCT_T="$((_t / 10)).$((_t % 10))"
-    _r=$((_H_FG_CAP * 1000 / _H_DESIGN_RATED))
-    _H_FG_PCT_R="$((_r / 10)).$((_r % 10))"
+  # ③ 轨三：真实充/放电实测健康度
+  _H_EST_CHG_PCT="0.0"; _H_EST_DIS_PCT="0.0"
+  [ "$EST_CHG_CAP" -gt 0 ] && _H_EST_CHG_PCT="$(fmt_pct1 "$EST_CHG_CAP" "$_H_DESIGN_TYP")"
+  [ "$EST_DIS_CAP" -gt 0 ] && _H_EST_DIS_PCT="$(fmt_pct1 "$EST_DIS_CAP" "$_H_DESIGN_TYP")"
+
+  _H_T3_AVAIL=0; _H_T3_CAP=0; _H_T3_PCT="0.0"; _H_T3_SRC="待采样(ΔSOC≥25%)"
+  if [ "$EST_CHG_CAP" -gt 0 ] && [ "$EST_DIS_CAP" -gt 0 ]; then
+    _H_T3_CAP=$(( (EST_CHG_CAP + EST_DIS_CAP) / 2 ))
+    _H_T3_AVAIL=1; _H_T3_SRC="充放电双测"
+  elif [ "$EST_CHG_CAP" -gt 0 ]; then
+    _H_T3_CAP="$EST_CHG_CAP"
+    _H_T3_AVAIL=1; _H_T3_SRC="充电实测"
+  elif [ "$EST_DIS_CAP" -gt 0 ]; then
+    _H_T3_CAP="$EST_DIS_CAP"
+    _H_T3_AVAIL=1; _H_T3_SRC="放电实测"
+  elif [ "$_H_FG_CAP" -gt 0 ]; then
+    _H_T3_CAP="$_H_FG_CAP"
+    _H_T3_AVAIL=1; _H_T3_SRC="内核FG深放参考"
   fi
-  if [ "$_H_BMS_FCC" -gt 0 ]; then
-    _b=$((_H_BMS_FCC * 1000 / _H_DESIGN_TYP))
-    _H_BMS_PCT_T="$((_b / 10)).$((_b % 10))"
+  [ "$_H_T3_CAP" -gt 0 ] && _H_T3_PCT="$(fmt_pct1 "$_H_T3_CAP" "$_H_DESIGN_TYP")"
+
+  # 当前待闭合采样进度（仅读一次 SOC，零额外开销）
+  _H_PEND_DIR="none"; _H_PEND_DSOC=0
+  _cur_soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _cur_soc="$_V"
+  if [ "$CHG_A_SOC" -gt 0 ] && [ "$_cur_soc" -ge "$CHG_A_SOC" ]; then
+    _H_PEND_DIR="chg"; _H_PEND_DSOC=$((_cur_soc - CHG_A_SOC))
+  elif [ "$DIS_A_SOC" -gt 0 ] && [ "$DIS_A_SOC" -ge "$_cur_soc" ]; then
+    _H_PEND_DIR="dis"; _H_PEND_DSOC=$((DIS_A_SOC - _cur_soc))
   fi
 
-  # 双电芯实时压差 / 温差 / SOC 一致性体检
-  _H_MV=0; _H_SV=0; _H_MI=0; _H_SI=0; _H_MT=0; _H_ST=0; _H_MSOC=0; _H_SSOC=0
-  if rd_one /sys/class/cms_class/masterbq27426_voltage_now && is_uint "$_V" && [ "$_V" -gt 2000 ]; then
-    _H_MV="$_V"
-  elif rd_one /sys/class/power_supply/sm_bms_main/voltage_now && is_uint "$_V"; then
-    _H_MV=$((_V / 1000))
-  fi
-  if rd_one /sys/class/cms_class/slavebq27426_voltage_now && is_uint "$_V" && [ "$_V" -gt 2000 ]; then
-    _H_SV="$_V"
-  elif rd_one /sys/class/power_supply/sm_bms_sub/voltage_now && is_uint "$_V"; then
-    _H_SV=$((_V / 1000))
-  fi
-  if rd_one /sys/class/cms_class/masterbq27426_current_now && is_int "$_V"; then
-    _H_MI="$_V"
-  elif rd_one /sys/class/power_supply/sm_bms_main/current_now && is_int "$_V"; then
-    _H_MI=$((_V / 1000))
-  fi
-  if rd_one /sys/class/cms_class/slavebq27426_current_now && is_int "$_V"; then
-    _H_SI="$_V"
-  elif rd_one /sys/class/power_supply/sm_bms_sub/current_now && is_int "$_V"; then
-    _H_SI=$((_V / 1000))
-  fi
-  if rd_one /sys/class/cms_class/masterbq27426_temp && is_int "$_V"; then
-    _H_MT="$_V"
-  elif rd_one /sys/class/power_supply/battery/temp && is_int "$_V"; then
-    _H_MT="$_V"
-  fi
-  if rd_one /sys/class/cms_class/slavebq27426_temp && is_int "$_V"; then
-    _H_ST="$_V"
-  elif rd_one /sys/class/power_supply/sm_bms_sub/temp && is_int "$_V"; then
-    _H_ST="$_V"
-  fi
-  rd_one /sys/class/cms_class/master_batt_raw_soc && is_uint "$_V" && _H_MSOC="$_V"
-  rd_one /sys/class/cms_class/slave_batt_raw_soc && is_uint "$_V" && _H_SSOC="$_V"
-
-  _H_DV=$((_H_MV - _H_SV)); [ "$_H_DV" -lt 0 ] && _H_DV=$((- _H_DV))
-  _H_DT=$((_H_MT - _H_ST)); [ "$_H_DT" -lt 0 ] && _H_DT=$((- _H_DT))
-  _H_DSOC=$((_H_MSOC - _H_SSOC)); [ "$_H_DSOC" -lt 0 ] && _H_DSOC=$((- _H_DSOC))
-
-  if [ "$_H_DV" -le 20 ] && [ "$_H_DT" -le 35 ] && [ "$_H_DSOC" -le 2 ]; then
-    _H_CONSIST="极佳"
-  elif [ "$_H_DV" -le 45 ] && [ "$_H_DT" -le 55 ] && [ "$_H_DSOC" -le 4 ]; then
-    _H_CONSIST="正常"
+  # 三轨交叉诊断结论
+  _H_DIAG_TAG="口径正常"
+  _H_DIAG_MSG=""
+  _t1_10=$((_H_SYS_SOH * 10))
+  _t2_10=$((_H_BMS_FCC * 1000 / _H_DESIGN_TYP))
+  _t3_10=$((_H_T3_CAP * 1000 / _H_DESIGN_TYP))
+  if [ "$_H_T1_AVAIL" -eq 0 ] && [ "$_H_T2_AVAIL" -eq 1 ] && [ "$_H_T3_AVAIL" -eq 0 ]; then
+    _H_DIAG_TAG="等待充放采样"
+    _H_DIAG_MSG="本机未暴露原厂 SOH 接口；当前以 BMS 库仑计 ${_H_BMS_PCT_T}% 为基准，待单次充/放电 ΔSOC≥25% 后将自动生成实测对比。"
+  elif [ "$_H_T2_AVAIL" -eq 1 ] && [ "$_H_T3_AVAIL" -eq 1 ]; then
+    _d23=$((_t2_10 - _t3_10)); [ "$_d23" -lt 0 ] && _d23=$((- _d23))
+    if [ "$_d23" -ge 80 ]; then
+      _H_DIAG_TAG="建议完整校准"
+      _H_DIAG_MSG="库仑计 (${_H_BMS_PCT_T}%) 与实测 (${_H_T3_PCT}%) 偏差 ≥8%，电量计可能轻微漂移，建议做一次 15%→100% 完整充放校准。"
+    elif [ "$EST_CHG_CAP" -gt 0 ] && [ "$EST_DIS_CAP" -gt 0 ]; then
+      _dc_d=$(( (EST_CHG_CAP - EST_DIS_CAP) * 1000 / _H_DESIGN_TYP ))
+      [ "$_dc_d" -lt 0 ] && _dc_d=$((- _dc_d))
+      if [ "$_dc_d" -ge 50 ]; then
+        _H_DIAG_TAG="充放差偏大"
+        _H_DIAG_MSG="充电估算 (${_H_EST_CHG_PCT}%) 与放电估算 (${_H_EST_DIS_PCT}%) 差值 ≥5%，可能受高负载放电内阻或低温影响。"
+      fi
+    fi
+    if [ -z "$_H_DIAG_MSG" ]; then
+      if [ "$_H_T1_AVAIL" -eq 1 ] && [ $((_t3_10 - _t1_10)) -ge 30 ]; then
+        _H_DIAG_TAG="原厂偏保守"
+        _H_DIAG_MSG="原厂标称 ${_H_SYS_SOH}% 受循环老化模型/降压保护影响偏保守；真实续航更贴近实测 ${_H_T3_PCT}% 与库仑计 ${_H_BMS_PCT_T}% 区间。"
+      else
+        _H_DIAG_TAG="三轨一致"
+        _H_DIAG_MSG="三轨健康度趋势一致（库仑计 ${_H_BMS_PCT_T}% / 实测 ${_H_T3_PCT}%），电量计状态良好。"
+      fi
+    fi
+  elif [ "$_H_T1_AVAIL" -eq 1 ] && [ "$_H_T2_AVAIL" -eq 1 ]; then
+    _H_DIAG_TAG="待充放实测"
+    _H_DIAG_MSG="原厂 ${_H_SYS_SOH}% · 库仑计 ${_H_BMS_PCT_T}%；待完成一次 ΔSOC≥25% 充/放电后补齐第三轨实测验证。"
   else
-    _H_CONSIST="偏大"
+    _H_DIAG_TAG="信息采集就绪"
+    _H_DIAG_MSG="已按当前机型自动适配健康度口径（设计基准 ${_H_DESIGN_TYP}mAh · ${DESIGN_SRC}）。"
+  fi
+
+  # 电芯实时电压/温度/一致性体检（双芯拆分，单芯精简）
+  _H_MV=0; _H_SV=0; _H_MI=0; _H_SI=0; _H_MT=0; _H_ST=0; _H_MSOC=0; _H_SSOC=0
+  if [ "$CELL_TOPO" = "dual" ]; then
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/masterbq27426_voltage_now" && is_uint "$_V" && [ "$_V" -gt 2000 ]; then
+      _H_MV="$_V"
+    elif [ -n "$PSY_MAIN" ] && rd_one "$PSY_ROOT/$PSY_MAIN/voltage_now" && is_uint "$_V"; then
+      _H_MV=$((_V / 1000))
+    fi
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/slavebq27426_voltage_now" && is_uint "$_V" && [ "$_V" -gt 2000 ]; then
+      _H_SV="$_V"
+    elif [ -n "$PSY_SUB" ] && rd_one "$PSY_ROOT/$PSY_SUB/voltage_now" && is_uint "$_V"; then
+      _H_SV=$((_V / 1000))
+    fi
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/masterbq27426_current_now" && is_int "$_V"; then
+      _H_MI="$_V"
+    elif [ -n "$PSY_MAIN" ] && rd_one "$PSY_ROOT/$PSY_MAIN/current_now" && is_int "$_V"; then
+      _H_MI=$((_V / 1000))
+    fi
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/slavebq27426_current_now" && is_int "$_V"; then
+      _H_SI="$_V"
+    elif [ -n "$PSY_SUB" ] && rd_one "$PSY_ROOT/$PSY_SUB/current_now" && is_int "$_V"; then
+      _H_SI=$((_V / 1000))
+    fi
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/masterbq27426_temp" && is_int "$_V"; then
+      _H_MT="$_V"
+    elif rd_one "$PSY_ROOT/$PSY_BAT/temp" && is_int "$_V"; then
+      _H_MT="$_V"
+    fi
+    if [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/slavebq27426_temp" && is_int "$_V"; then
+      _H_ST="$_V"
+    elif [ -n "$PSY_SUB" ] && rd_one "$PSY_ROOT/$PSY_SUB/temp" && is_int "$_V"; then
+      _H_ST="$_V"
+    fi
+    [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/master_batt_raw_soc" && is_uint "$_V" && _H_MSOC="$_V"
+    [ "$HAS_CMS" -eq 1 ] && rd_one "$CMS_ROOT/slave_batt_raw_soc" && is_uint "$_V" && _H_SSOC="$_V"
+
+    _H_DV=$((_H_MV - _H_SV)); [ "$_H_DV" -lt 0 ] && _H_DV=$((- _H_DV))
+    _H_DT=$((_H_MT - _H_ST)); [ "$_H_DT" -lt 0 ] && _H_DT=$((- _H_DT))
+    _H_DSOC=$((_H_MSOC - _H_SSOC)); [ "$_H_DSOC" -lt 0 ] && _H_DSOC=$((- _H_DSOC))
+    if [ "$_H_DV" -le 20 ] && [ "$_H_DT" -le 35 ] && [ "$_H_DSOC" -le 2 ]; then
+      _H_CONSIST="极佳"
+    elif [ "$_H_DV" -le 45 ] && [ "$_H_DT" -le 55 ] && [ "$_H_DSOC" -le 4 ]; then
+      _H_CONSIST="正常"
+    else
+      _H_CONSIST="偏大"
+    fi
+  else
+    rd_one "$PSY_ROOT/$PSY_BAT/voltage_now" && is_uint "$_V" && _H_MV=$((_V / 1000))
+    rd_one "$PSY_ROOT/$PSY_BAT/temp" && is_int "$_V" && _H_MT="$_V"
+    _H_DV=0; _H_DT=0; _H_DSOC=0; _H_CONSIST="单电芯"
   fi
 }
 
 record_health_snap() {
   read_health_metrics
-  [ "$_H_SYS_SOH" -eq 0 ] && [ "$_H_BMS_FCC" -eq 0 ] && return 0
+  [ "$_H_SYS_SOH" -eq 0 ] && [ "$_H_BMS_FCC" -eq 0 ] && [ "$_H_T3_CAP" -eq 0 ] && return 0
   _today="$(date '+%Y-%m-%d' 2>/dev/null)"
   [ -n "$_today" ] || return 0
-  _row="${_today}${TAB}${_H_CYCLES}${TAB}${_H_SYS_SOH}${TAB}${_H_FG_CAP}${TAB}${_H_BMS_FCC}${TAB}${_H_VFLOAT}"
+  _row="${_today}${TAB}${_H_CYCLES}${TAB}${_H_SYS_SOH}${TAB}${_H_T3_CAP}${TAB}${_H_BMS_FCC}${TAB}${_H_VFLOAT}${TAB}${_H_DESIGN_TYP}"
   _tmp="$HEALTH_HIST.tmp.$$"
   if [ -r "$HEALTH_HIST" ]; then
-    /system/bin/awk -F'\t' -v d="$_today" -v r="$_row" -v mx="$HEALTH_HIST_MAX" '
+    "$AWK_BIN" -F'\t' -v d="$_today" -v r="$_row" -v mx="$HEALTH_HIST_MAX" '
       NF >= 6 {
         if ($1 == d) { next }
         lines[++n] = $0
@@ -1398,24 +2130,53 @@ do_health_ui() {
     record_health_snap
   fi
   _hist_str=""
+  _wear_rate="-"
   if [ -r "$HEALTH_HIST" ]; then
-    _hist_str="$(/system/bin/awk -F'\t' 'NF>=6{ s=(s==""?"":s ";") $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $6 } END{ print s }' "$HEALTH_HIST" 2>/dev/null)"
+    _hist_out="$("$AWK_BIN" -F'\t' -v dtyp="$_H_DESIGN_TYP" '
+      NF >= 6 {
+        n++
+        dt[n] = $1; cyc[n] = $2 + 0; sys[n] = $3 + 0; est[n] = $4 + 0; bms[n] = $5 + 0; vf[n] = $6 + 0
+        des[n] = (NF >= 7 && ($7 + 0) > 0 ? $7 + 0 : dtyp)
+        s = (s == "" ? "" : s ";") dt[n] "|" cyc[n] "|" sys[n] "|" est[n] "|" bms[n] "|" vf[n] "|" des[n]
+      }
+      END {
+        wr = "-"
+        if (n >= 2 && (cyc[n] - cyc[1]) >= 10) {
+          p1 = (est[1] > 0 ? est[1] * 100.0 / des[1] : (bms[1] > 0 ? bms[1] * 100.0 / des[1] : sys[1]))
+          p2 = (est[n] > 0 ? est[n] * 100.0 / des[n] : (bms[n] > 0 ? bms[n] * 100.0 / des[n] : sys[n]))
+          if (p1 > 0 && p2 > 0) {
+            rate = (p2 - p1) * 100.0 / (cyc[n] - cyc[1])
+            wr = sprintf("%+.1f%%/百次", rate)
+          }
+        }
+        printf "%s\t%s\n", wr, s
+      }
+    ' "$HEALTH_HIST" 2>/dev/null)"
+    _wear_rate="${_hist_out%%	*}"
+    _hist_str="${_hist_out#*	}"
+    [ -n "$_wear_rate" ] || _wear_rate="-"
   fi
-  printf 'SYS_SOH=%s;;LEARN_SOH=%s;;CYCLES=%s;;BOARD_CYC=%s;;VFLOAT=%s;;DESIGN_TYP=%s;;DESIGN_RATED=%s;;BMS_FCC=%s;;MAIN_FCC=%s;;SUB_FCC=%s;;BMS_PCT=%s;;FG_CAP=%s;;FG_CAP_H=%s;;FG_DSOC=%s;;FG_PASS=%s;;FG_PCT_T=%s;;FG_PCT_R=%s;;MV=%s;;SV=%s;;DV=%s;;MT=%s;;ST=%s;;DT=%s;;MSOC=%s;;SSOC=%s;;DSOC=%s;;MI=%s;;SI=%s;;CONSIST=%s;;HIST=%s;;END=ok\n' \
-    "$_H_SYS_SOH" "$_H_LEARN_SOH" "$_H_CYCLES" "$_H_BOARD_CYC" "$_H_VFLOAT" \
-    "$_H_DESIGN_TYP" "$_H_DESIGN_RATED" "$_H_BMS_FCC" "$_H_MAIN_FCC" "$_H_SUB_FCC" "$_H_BMS_PCT_T" \
-    "$_H_FG_CAP" "$_H_FG_CAP_H" "$_H_FG_DSOC" "$_H_FG_PASS" "$_H_FG_PCT_T" "$_H_FG_PCT_R" \
+
+  printf 'TOPO=%s;;TIER=%s;;T1_AVAIL=%s;;SYS_SOH=%s;;T1_SRC=%s;;LEARN_SOH=%s;;CYCLES=%s;;BOARD_CYC=%s;;VFLOAT=%s;;DESIGN_TYP=%s;;DESIGN_RATED=%s;;DESIGN_SRC=%s;;T2_AVAIL=%s;;BMS_FCC=%s;;MAIN_FCC=%s;;SUB_FCC=%s;;BMS_PCT=%s;;T3_AVAIL=%s;;T3_CAP=%s;;T3_PCT=%s;;T3_SRC=%s;;EST_CHG_CAP=%s;;EST_CHG_PCT=%s;;EST_CHG_DSOC=%s;;EST_CHG_CONF=%s;;EST_DIS_CAP=%s;;EST_DIS_PCT=%s;;EST_DIS_DSOC=%s;;EST_DIS_CONF=%s;;PEND_DIR=%s;;PEND_DSOC=%s;;FG_CAP=%s;;FG_DSOC=%s;;FG_PASS=%s;;DIAG_TAG=%s;;DIAG_MSG=%s;;WEAR_RATE=%s;;MV=%s;;SV=%s;;DV=%s;;MT=%s;;ST=%s;;DT=%s;;MSOC=%s;;SSOC=%s;;DSOC=%s;;MI=%s;;SI=%s;;CONSIST=%s;;HIST=%s;;END=ok\n' \
+    "$CELL_TOPO" "$CAP_TIER" "$_H_T1_AVAIL" "$_H_SYS_SOH" "$_H_T1_SRC" "$_H_LEARN_SOH" \
+    "$_H_CYCLES" "$_H_BOARD_CYC" "$_H_VFLOAT" "$_H_DESIGN_TYP" "$_H_DESIGN_RATED" "$DESIGN_SRC" \
+    "$_H_T2_AVAIL" "$_H_BMS_FCC" "$_H_MAIN_FCC" "$_H_SUB_FCC" "$_H_BMS_PCT_T" \
+    "$_H_T3_AVAIL" "$_H_T3_CAP" "$_H_T3_PCT" "$_H_T3_SRC" \
+    "$EST_CHG_CAP" "$_H_EST_CHG_PCT" "$EST_CHG_DSOC" "$EST_CHG_CONF" \
+    "$EST_DIS_CAP" "$_H_EST_DIS_PCT" "$EST_DIS_DSOC" "$EST_DIS_CONF" \
+    "$_H_PEND_DIR" "$_H_PEND_DSOC" "$_H_FG_CAP" "$_H_FG_DSOC" "$_H_FG_PASS" \
+    "$_H_DIAG_TAG" "$_H_DIAG_MSG" "$_wear_rate" \
     "$_H_MV" "$_H_SV" "$_H_DV" "$(fmt_mc $((_H_MT * 100)))" "$(fmt_mc $((_H_ST * 100)))" "$(fmt_mc $((_H_DT * 100)))" \
     "$_H_MSOC" "$_H_SSOC" "$_H_DSOC" "$_H_MI" "$_H_SI" "$_H_CONSIST" "$_hist_str"
 }
 
 # ------------------------------------------------------------------------------
-# 7.6 单次充电历史归档、效率能量积分与智能总结引擎 (v1.1.0)
+# 12. 单次充电历史归档、效率能量积分与智能总结引擎（兼容正/负电流极性与通用机型）
 # ------------------------------------------------------------------------------
 run_trace_sessions_awk() {
   _ts_mode="$1"
   [ -r "$TRACE_FILE" ] || return 0
-  /system/bin/awk -F',' -v mode="$_ts_mode" '
+  "$AWK_BIN" -F',' -v mode="$_ts_mode" '
     function flush_session(s_idx, st, en) {
       if (en < st) return
       dur_s = row_up[en] - row_up[st]
@@ -1430,7 +2191,7 @@ run_trace_sessions_awk() {
       max_tb = row_tb[st]; max_tsub = row_tsub[st]; max_tsh = row_tsh[st]
       max_tusb = row_tusb[st]; max_tpmos = row_tpmos[st]
       t_tot = 0; t_boost = 0; t_scron = 0; t_th_sh = 0; t_th_b = 0; t_th_sub = 0; t_th_usb = 0; t_th_pmos = 0; t_slow = 0; t_trickle = 0
-      fchg_cnt = 0
+      fchg_cnt = 0; mon_cnt = 0
 
       for (i = st; i <= en; i++) {
         if (i == st) {
@@ -1441,8 +2202,9 @@ run_trace_sessions_awk() {
         if (dt < 1) dt = 1
         if (dt > 30) dt = 30
 
-        if (row_inw[i] > peak_in) { peak_in = row_inw[i]; peak_idx = i }
-        if (row_scr[i] == "0" && row_inw[i] > peak_off) peak_off = row_inw[i]
+        pw = (row_inw[i] > 0 ? row_inw[i] : row_batw[i])
+        if (pw > peak_in) { peak_in = pw; peak_idx = i }
+        if (row_scr[i] == "0" && pw > peak_off) peak_off = pw
         if (row_batw[i] > peak_bat) peak_bat = row_batw[i]
         if (row_tb[i] > max_tb) max_tb = row_tb[i]
         if (row_tsub[i] > max_tsub) max_tsub = row_tsub[i]
@@ -1450,30 +2212,32 @@ run_trace_sessions_awk() {
         if (row_tusb[i] > max_tusb) max_tusb = row_tusb[i]
         if (row_tpmos[i] > max_tpmos) max_tpmos = row_tpmos[i]
         if (row_fchg[i] == "1") fchg_cnt++
+        if (row_ph[i] == "monitor_chg") mon_cnt++
 
-        # 仅统计真实充电态 (bat_ma < 0 且 in_w > 1.0W) 的能量与效率积分
-        if (row_bma[i] < 0 && row_inw[i] > 1.0) {
-          in_wh += row_inw[i] * dt / 3600.0
+        bma_abs = (row_bma[i] < 0 ? -row_bma[i] : row_bma[i])
+        # 兼容正/负电流极性及无 USB 电流节点机型
+        if (row_online[i] == "1" && row_ph[i] != "full_done" && (row_inw[i] > 1.0 || row_batw[i] > 1.0)) {
+          if (row_inw[i] > 1.0) {
+            in_wh += row_inw[i] * dt / 3600.0
+            sum_in_w += row_inw[i] * dt
+          } else {
+            sum_in_w += row_batw[i] * dt
+          }
           bat_wh += row_batw[i] * dt / 3600.0
-          chg_mah += (-row_bma[i]) * dt / 3600.0
-          sum_in_w += row_inw[i] * dt
+          chg_mah += bma_abs * dt / 3600.0
           sum_bat_w += row_batw[i] * dt
           sum_t += dt
-          if (row_scr[i] == "0") {
+          if (row_scr[i] == "0" && row_inw[i] > 1.0) {
             off_in_wh += row_inw[i] * dt / 3600.0
             off_bat_wh += row_batw[i] * dt / 3600.0
           }
         }
 
-        # 限流与阶段归因时长统计
         t_tot += dt
         ph = row_ph[i]
         if (ph == "screen_off_boost" || ph == "turbo_boost") {
-          if ((row_soc[i] + 0) >= 85 && row_inw[i] < 18.0) {
-            t_trickle += dt
-          } else {
-            t_boost += dt
-          }
+          if ((row_soc[i] + 0) >= 85 && pw < 18.0) t_trickle += dt
+          else t_boost += dt
         } else if (ph == "screen_on_cool") {
           t_scron += dt
         } else if (ph == "screen_on_warm" || ph == "screen_on_hot" || ph == "screen_on_cap" || ph == "on_hard_cap") {
@@ -1490,6 +2254,10 @@ run_trace_sessions_awk() {
           t_slow += dt
         } else if (ph == "full_done") {
           t_trickle += dt
+        } else if (ph == "monitor_chg") {
+          if ((row_soc[i] + 0) >= 85 && pw < 18.0) t_trickle += dt
+          else if (row_scr[i] == "1") t_scron += dt
+          else t_boost += dt
         }
       }
 
@@ -1511,13 +2279,12 @@ run_trace_sessions_awk() {
       p_boost = int(t_boost * 100 / t_tot + 0.5)
       p_scron = int(t_scron * 100 / t_tot + 0.5)
       p_therm = int((t_th_sh + t_th_b + t_th_sub + t_th_usb + t_th_pmos) * 100 / t_tot + 0.5)
-      p_slow = int(t_slow * 100 / t_tot + 0.5)
       p_trickle = int(t_trickle * 100 / t_tot + 0.5)
 
-      # 生成限流归因标签（最多 4 个）
       tags = ""
-      if (p_boost >= 10) tags = (tags == "" ? "" : tags ",") "熄屏满速 " p_boost "%"
-      if (p_scron >= 10) tags = (tags == "" ? "" : tags ",") "亮屏控温 " p_scron "%"
+      if (mon_cnt > 0) tags = "通用监测"
+      if (p_boost >= 10) tags = (tags == "" ? "" : tags ",") (mon_cnt > 0 ? "熄屏充电 " : "熄屏满速 ") p_boost "%"
+      if (p_scron >= 10) tags = (tags == "" ? "" : tags ",") (mon_cnt > 0 ? "亮屏使用 " : "亮屏控温 ") p_scron "%"
       if (p_therm >= 8) {
         if (t_th_sh >= t_th_b && t_th_sh >= t_th_sub && t_th_sh >= t_th_pmos && t_th_sh >= t_th_usb)
           tags = (tags == "" ? "" : tags ",") "外壳温控 " p_therm "%"
@@ -1528,38 +2295,35 @@ run_trace_sessions_awk() {
         else if (t_th_usb >= t_th_b)
           tags = (tags == "" ? "" : tags ",") "USB温控 " p_therm "%"
         else
-          tags = (tags == "" ? "" : tags ",") "主芯温控 " p_therm "%"
+          tags = (tags == "" ? "" : tags ",") "电池温控 " p_therm "%"
       }
       if (p_trickle >= 15) tags = (tags == "" ? "" : tags ",") "高电涓流 " p_trickle "%"
-      if (fchg_cnt == 0 && peak_in < 20.0) tags = (tags == "" ? "" : tags ",") "非VFCP协议"
+      if (max_tb <= 39.5) tags = (tags == "" ? "" : tags ",") "低温护电"
       if (tags == "") tags = "平稳充电"
 
-      # 充电表现评级与人话总结
-      if (fchg_cnt == 0 && peak_in < 18.0) {
+      if (mon_cnt == 0 && fchg_cnt == 0 && peak_in < 18.0) {
         grade = "常规慢充"
-        reason = "全程未握上 VFCP 快充协议，功率受限于常规充电"
-      } else if (p_scron >= 55 && eff_all < 84.0) {
+        reason = "全程未握上快充协议，功率受限于常规充电"
+      } else if (p_scron >= 55 && eff_all > 0 && eff_all < 84.0) {
         grade = "亮屏分流"
-        reason = sprintf("亮屏使用占比 %d%%，屏幕与SoC分流拉低了入池效率，但外壳峰值守在 %.1f°C", p_scron, max_tsh)
-      } else if (p_therm >= 35) {
-        grade = "温控保守"
-        reason = sprintf("温控降档占比 %d%%（主芯峰 %.1f°C / 副芯峰 %.1f°C），散热环境偏热", p_therm, max_tb, max_tsub)
-      } else if (peak_in >= 45.0 && eff_all >= 88.0) {
+        reason = sprintf("亮屏使用占比 %d%%，屏幕与SoC分流拉低了入池效率，峰值温 %.1f°C", p_scron, max_tsh)
+      } else if (p_therm >= 35 || max_tb >= 43.0) {
+        grade = "温控偏热"
+        reason = sprintf("电池峰值 %.1f°C，温控降档占比 %d%%，建议改善散热环境", max_tb, p_therm)
+      } else if (peak_in >= 45.0 && (eff_all >= 88.0 || eff_all == 0)) {
         grade = "极速优秀"
-        reason = sprintf("熄屏峰值冲至 %.1fW，电荷泵转换高效且温升平稳（外壳峰 %.1f°C）", (peak_off > 0 ? peak_off : peak_in), max_tsh)
-      } else if (eff_all >= 85.0 || p_trickle >= 40) {
-        grade = "均衡高效"
-        reason = (p_trickle >= 40 ? sprintf("高电量涓流阶段占 %d%%，保护电芯寿命", p_trickle) : sprintf("平均功率 %.1fW，温升控制均衡（主芯 %+.1f°C）", avg_in, dt_b))
+        reason = sprintf("峰值冲至 %.1fW，转换高效且温升平稳（电池峰 %.1f°C）", (peak_off > 0 ? peak_off : peak_in), max_tb)
+      } else if (max_tb <= 39.5) {
+        grade = "低温护电"
+        reason = sprintf("平均功率 %.1fW，全程电池温度守在 %.1f°C 以下，非常有利于电芯寿命", avg_in, max_tb)
       } else {
-        grade = "亮屏温和"
-        reason = sprintf("以亮屏防卡稳温为主（外壳峰 %.1f°C），边充边用不降频", max_tsh)
+        grade = "均衡高效"
+        reason = sprintf("平均功率 %.1fW，温升控制均衡（电池 %+.1f°C）", avg_in, dt_b)
       }
 
-      summ = sprintf("本次 %d%%→%d%% 用时 %.1f 分钟，入池 %.0fmAh (%.2fWh)，综合效率 %.1f%%%s；%s。", \
-        s_soc, e_soc, dur_m, chg_mah, bat_wh, eff_all, \
-        (eff_off > 0 && p_scron >= 15 ? sprintf("（熄屏效率 %.1f%%）", eff_off) : ""), reason)
+      eff_str = (eff_all > 0 ? sprintf("，综合效率 %.1f%%%s", eff_all, (eff_off > 0 && p_scron >= 15 ? sprintf("（熄屏 %.1f%%）", eff_off) : "")) : "")
+      summ = sprintf("本次 %d%%→%d%% 用时 %.1f 分钟，入池 %.0fmAh (%.2fWh)%s；%s。", s_soc, e_soc, dur_m, chg_mah, bat_wh, eff_str, reason)
 
-      # 压缩曲线点（最多 60 点，强制保留起点、峰值、终点）
       total = en - st + 1
       max_pts = 60
       for (k in keep) delete keep[k]
@@ -1616,21 +2380,22 @@ run_trace_sessions_awk() {
       }
       n++
       s_end[s_cnt] = n
-      row_up[n]    = up
-      row_time[n]  = $2
-      row_soc[n]   = $3
-      row_fchg[n]  = $5
-      row_scr[n]   = $6
-      row_ph[n]    = ph
-      row_scale[n] = $9
-      row_inw[n]   = $13 + 0
-      row_bma[n]   = $15 + 0
-      row_batw[n]  = $17 + 0
-      row_tb[n]    = $18 + 0
-      row_tsub[n]  = $19 + 0
-      row_tsh[n]   = $20 + 0
-      row_tusb[n]  = $21 + 0
-      row_tpmos[n] = $22 + 0
+      row_up[n]     = up
+      row_time[n]   = $2
+      row_soc[n]    = $3
+      row_online[n] = $4
+      row_fchg[n]   = $5
+      row_scr[n]    = $6
+      row_ph[n]     = ph
+      row_scale[n]  = $9
+      row_inw[n]    = $13 + 0
+      row_bma[n]    = $15 + 0
+      row_batw[n]   = $17 + 0
+      row_tb[n]     = $18 + 0
+      row_tsub[n]   = $19 + 0
+      row_tsh[n]    = $20 + 0
+      row_tusb[n]   = $21 + 0
+      row_tpmos[n]  = $22 + 0
       prev_up = up
       prev_unplug = 0
     }
@@ -1659,7 +2424,7 @@ archive_sessions_from_trace() {
   _tmp_out="$SESSIONS_FILE.out.$$"
   printf '%s\n' "$_new_rows" > "$_tmp_in" 2>/dev/null
   if [ -r "$SESSIONS_FILE" ]; then
-    /system/bin/awk -F'\t' -v mx="$SESSIONS_MAX" '
+    "$AWK_BIN" -F'\t' -v mx="$SESSIONS_MAX" '
       FNR == NR {
         if (NF >= 28) {
           id = $1
@@ -1694,15 +2459,16 @@ archive_sessions_from_trace() {
 }
 
 do_sessions_ui() {
+  ensure_hw_cache
   if [ ! -s "$SESSIONS_FILE" ] && [ -s "$TRACE_FILE" ]; then
     archive_sessions_from_trace all
   fi
-  _online=0; rd_one /sys/class/power_supply/usb/online && _online="$_V"
+  _online=0; read_plugged_online && _online=1
   _live_item=""
   if [ "$_online" = "1" ] && [ -s "$TRACE_FILE" ]; then
     _lr="$(run_trace_sessions_awk latest)"
     if [ -n "$_lr" ]; then
-      _live_item="$(printf '%s\n' "$_lr" | /system/bin/awk -F'\t' 'NF>=28{ printf "live|%s|%s|%s|%s|%s|%s|%s|%s|%s|1", $2, $3, $4, $5, $6, $14, $10, $9, $25 }')"
+      _live_item="$(printf '%s\n' "$_lr" | "$AWK_BIN" -F'\t' 'NF>=28{ printf "live|%s|%s|%s|%s|%s|%s|%s|%s|%s|1", $2, $3, $4, $5, $6, $14, $10, $9, $25 }')"
     fi
   fi
   _list=""
@@ -1712,7 +2478,7 @@ do_sessions_ui() {
     _cnt=1
   fi
   if [ -r "$SESSIONS_FILE" ]; then
-    _hist_list="$(/system/bin/awk -F'\t' '
+    _hist_list="$("$AWK_BIN" -F'\t' '
       NF >= 28 { rows[++n] = $1 "|" $2 "|" $3 "|" $4 "|" $5 "|" $6 "|" $14 "|" $10 "|" $9 "|" $25 "|0" }
       END {
         out = ""
@@ -1731,19 +2497,20 @@ do_sessions_ui() {
 }
 
 do_session_detail_ui() {
+  ensure_hw_cache
   _req_id="$1"
   if [ ! -s "$SESSIONS_FILE" ] && [ -s "$TRACE_FILE" ]; then
     archive_sessions_from_trace all
   fi
   if [ "$_req_id" = "live" ] || [ -z "$_req_id" ]; then
-    _online=0; rd_one /sys/class/power_supply/usb/online && _online="$_V"
+    _online=0; read_plugged_online && _online=1
     if [ "$_req_id" = "live" ] || [ "$_online" = "1" ] || [ ! -s "$SESSIONS_FILE" ]; then
       run_trace_sessions_awk live
       return 0
     fi
   fi
   if [ -r "$SESSIONS_FILE" ]; then
-    /system/bin/awk -F'\t' -v tid="$_req_id" '
+    "$AWK_BIN" -F'\t' -v tid="$_req_id" '
       NF >= 28 {
         last = $0
         if (tid != "" && $1 == tid) { hit = $0 }
@@ -1764,7 +2531,7 @@ do_session_detail_ui() {
 }
 
 # ------------------------------------------------------------------------------
-# 8. 顶层命令分发
+# 13. 顶层命令分发
 # ------------------------------------------------------------------------------
 case "$CMD" in
   daemon)
@@ -1779,6 +2546,9 @@ case "$CMD" in
   log_ui)
     do_log_ui
     ;;
+  export_diag)
+    do_export_diag
+    ;;
   curve_ui)
     do_curve_ui "$ARG1"
     ;;
@@ -1787,7 +2557,19 @@ case "$CMD" in
     ;;
   health_snap)
     record_health_snap
-    printf 'OK|已记录电池健康度快照\n'
+    printf 'OK|已记录三轨电池健康度快照\n'
+    ;;
+  est_event)
+    # 供事件触发或本地模拟测试：est_event plug|unplug|full [fallback_mah]
+    ensure_hw_cache
+    _ev_soc=0; rd_one "$PSY_ROOT/$PSY_BAT/capacity" && is_uint "$_V" && _ev_soc="$_V"
+    _ev_cc="$(read_charge_counter_mah)"
+    case "$ARG1" in
+      plug) est_on_plug_in "$_ev_soc" "$_ev_cc" ;;
+      unplug) est_on_unplug_or_full "unplug" "$_ev_soc" "$_ev_cc" "${ARG2:-0}" ;;
+      full) est_on_unplug_or_full "full" "$_ev_soc" "$_ev_cc" "${ARG2:-0}" ;;
+    esac
+    printf 'OK|est_event=%s soc=%s cc=%s\n' "$ARG1" "$_ev_soc" "$_ev_cc"
     ;;
   sessions_ui)
     do_sessions_ui
@@ -1858,7 +2640,7 @@ case "$CMD" in
     exit "$_rc"
     ;;
   *)
-    printf 'Usage: %s {start|apply|stop|revert|set <k> <v>|status_ui|log_ui|daemon}\n' "$0"
+    printf 'Usage: %s {start|apply|stop|revert|set <k> <v>|status_ui|health_ui|log_ui|daemon}\n' "$0"
     exit 1
     ;;
 esac

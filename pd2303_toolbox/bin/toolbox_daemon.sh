@@ -8,6 +8,7 @@ MODDIR="${SCRIPT_DIR%/*}"
 . "$MODDIR/bin/lib.sh"
 
 init_state_dir
+detach_app_cgroup
 
 if ! acquire_lock "$DAEMON_LOCK" "toolbox_daemon.sh"; then
     exit 0

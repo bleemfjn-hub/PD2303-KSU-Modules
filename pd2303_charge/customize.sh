@@ -1,25 +1,9 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-# customize.sh — KernelSU / Magisk 模块安装与免重启热部署脚本
+# customize.sh — KernelSU / APatch / Magisk 模块安装与免重启热部署脚本 (v1.2.1)
 
 ui_print "============================================="
-ui_print "  X Fold3 双态智能充电 (pd2303_charge)       "
-ui_print "  版本: v1.1.0 | 支持免重启热部署            "
+ui_print "  双态智能充电 & 三轨健康度 (pd2303_charge)  "
+ui_print "  版本: v1.2.1 | PD2303 专精 + 通用机型自适应 "
 ui_print "============================================="
 
 MODEL="$(getprop ro.product.model 2>/dev/null)"
@@ -29,17 +13,17 @@ ui_print "- 设备识别: ${MODEL:-unknown} (${DEVICE:-unknown}) / ${PLAT:-unkno
 
 case "$DEVICE:$MODEL:$PLAT" in
   *PD2303*|*V2303A*|*kalama*)
-    ui_print "- 机型校验通过 (SM8550 / PD2303)"
+    ui_print "- 机型校验通过: vivo X Fold3 (PD2303/SM8550) 完整双态控温模式"
     ;;
   *)
-    ui_print "! 提示: 本模块专为 vivo X Fold3 (PD2303/SM8550) USER_IBAT 百分比协议标定"
-    ui_print "! 其他机型请勿盲目使用，避免 USER_IBAT 单位不一致"
+    ui_print "- 已识别为通用安卓机型: 自动启用「只读监测 + 功率曲线 + 三轨健康度」安全模式"
+    ui_print "- 绝不盲写未知调流节点，安全兼容单/双电芯机型"
     ;;
 esac
 
 if [ -d "/data/adb/modules/x200pro_charge_boost" ] && [ ! -f "/data/adb/modules/x200pro_charge_boost/disable" ]; then
   ui_print "! [冲突提醒] 检测到已启用的旧模块: x200pro_charge_boost"
-  ui_print "! 请在 KernelSU 管理器中禁用它；若其守护仍在运行，本模块会自动退让"
+  ui_print "! 请在管理器中禁用它；若其守护仍在运行，本模块会自动退让"
 fi
 
 # 1. 为暂存目录 ($MODPATH) 设置标准权限（兼容后续正常重启合并）
@@ -63,7 +47,7 @@ if [ "$BOOTMODE" = "true" ] && [ -d "/data/adb/modules" ]; then
     PREV_MODE="$(grep -m1 '^mode=' /data/adb/pd2303_charge/config.conf 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   fi
   case "$PREV_MODE" in
-    smart|turbo|cool) ;;
+    smart|turbo|cool|stock) ;;
     *) PREV_MODE="smart" ;;
   esac
 
@@ -90,6 +74,9 @@ if [ "$BOOTMODE" = "true" ] && [ -d "/data/adb/modules" ]; then
     set_perm "$LIVE_DIR/uninstall.sh" 0 0 0755
     set_perm "$LIVE_DIR/bin/charge_ctl.sh" 0 0 0755
   fi
+
+  # 清除旧版硬件缓存，确保启动时按 v1.2.0 规则重新探测拓扑
+  rm -f /data/adb/pd2303_charge/hw.cache /data/adb/pd2303_charge/tz.cache 2>/dev/null
 
   HOT_RES="$(/system/bin/sh "$LIVE_DIR/bin/charge_ctl.sh" set mode "$PREV_MODE" 2>&1 | tail -n 1)"
   case "$HOT_RES" in

@@ -282,3 +282,19 @@ is_screen_off() {
         *) return 1 ;;
     esac
 }
+
+# Detach from caller app cgroup so swiping away KernelSU Manager won't SIGKILL background daemon
+detach_app_cgroup() {
+    local _dcg=""
+    for _dcg in \
+        /sys/fs/cgroup/cgroup.procs \
+        /acct/cgroup.procs \
+        /dev/cpuctl/cgroup.procs \
+        /dev/cpuset/cgroup.procs \
+        /dev/blkio/cgroup.procs \
+        /dev/memcg/cgroup.procs \
+        /dev/freezer/cgroup.procs
+    do
+        [ -w "$_dcg" ] && printf '%s' "$$" > "$_dcg" 2>/dev/null
+    done
+}

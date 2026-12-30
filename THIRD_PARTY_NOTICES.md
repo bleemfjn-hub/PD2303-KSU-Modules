@@ -89,7 +89,7 @@ LSPosed 本体源码，也不包含 `zygisksu` 或 `zygisk_lsposed` 源码。
 - `pd2303_eq/bin/pd2303_eq.jar`
 - `pd2303_toolbox/apk/pd2303_spatial3d.apk`
 - `pd2303_toolbox/apk/pd2303_foldmultitask.apk`
-- `pd2303_fold_multitask/PD2303_FoldMultiTask_v1.7.7.apk`
+- `pd2303_fold_multitask/PD2303_FoldMultiTask_v1.8.1.apk`
 - `pd2303_spatial3d/PD2303_Spatial3D_v1.4.2.apk`
 
 `pd2303_fold_multitask` 与 `pd2303_spatial3d` 是 `pd2303_toolbox` 内置 LSPosed 组件的开源源码；

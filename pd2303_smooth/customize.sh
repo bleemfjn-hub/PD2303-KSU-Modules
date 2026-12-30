@@ -1,25 +1,9 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 # customize.sh — KernelSU / Magisk 模块安装检查与热部署脚本
 
 ui_print "============================================="
 ui_print "  X Fold3 流畅与影像专属优化 (pd2303_smooth) "
-ui_print "  版本: v1.1.2 | 纯运行时调优 | 零分区改动   "
+ui_print "  版本: v1.1.3 | 纯运行时调优 | 零分区改动   "
 ui_print "============================================="
 
 MODEL="$(getprop ro.product.model 2>/dev/null)"
@@ -71,6 +55,10 @@ if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && [ "$CONFLICT_FOUND" 
   cat > "$_HOT_SH" <<'HOTEOF'
 #!/system/bin/sh
 PATH="/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:$PATH"
+# 脱离调用方 App cgroup，防止刷入后立刻划掉管理器导致热部署被连带杀死
+for _dcg in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs /dev/memcg/cgroup.procs /dev/freezer/cgroup.procs; do
+  [ -w "$_dcg" ] && printf '%s' "$$" > "$_dcg" 2>/dev/null
+done
 MOD="/data/adb/modules/pd2303_smooth"
 UPD="/data/adb/modules_update/pd2303_smooth"
 CTL="$MOD/bin/smooth_ctl.sh"

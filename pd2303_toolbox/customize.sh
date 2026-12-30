@@ -1,25 +1,9 @@
 #!/system/bin/sh
-
-# Copyright (C) 2026 bleem (酷安 @skyfjn)
-# SPDX-License-Identifier: GPL-3.0-only
-#
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, version 3 of the License.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 # pd2303_toolbox/customize.sh - KernelSU install hook (auto-installs bundled PD2303 Spatial3D LSPosed APK)
 
 ui_print "========================================"
 ui_print "  PD2303 (vivo X Fold3) 功能增强与维护工具箱"
-ui_print "  v1.2.3 · 无线电脑模式 + Spatial3D v1.4.2 + FoldMultiTask v1.7.7"
+ui_print "  v1.2.6 · 无线电脑模式 + Spatial3D v1.4.2 + FoldMultiTask v1.8.1"
 ui_print "========================================"
 
 # Ensure script permissions
@@ -39,7 +23,7 @@ if [ -f "$CONF_FILE" ]; then
     grep -q '^pc_freeform=' "$CONF_FILE" 2>/dev/null || echo "pc_freeform=1" >> "$CONF_FILE" 2>/dev/null
 fi
 
-# Auto-install bundled LSPosed companion APKs (Spatial3D v1.4.2 & FoldMultiTask v1.7.7)
+# Auto-install bundled LSPosed companion APKs (Spatial3D v1.4.2 & FoldMultiTask v1.8.1)
 install_bundled_apk() {
     local _src="$1" _title="$2" _scope="$3" _tmp="/data/local/tmp/pd2303_install_$$.apk"
     [ -f "$_src" ] || return 0
@@ -56,6 +40,6 @@ install_bundled_apk() {
 }
 
 install_bundled_apk "$MODPATH/apk/pd2303_spatial3d.apk" "Spatial3D v1.4.2 (3D壁纸/免勾选)" "主题/动态壁纸/软件包安装程序"
-install_bundled_apk "$MODPATH/apk/pd2303_foldmultitask.apk" "FoldMultiTask v1.7.7 (外屏原子工作台)" "系统框架/系统界面/桌面"
+install_bundled_apk "$MODPATH/apk/pd2303_foldmultitask.apk" "FoldMultiTask v1.8.1 (外屏原子工作台)" "系统框架/系统界面/桌面"
 
 ui_print "- 安装完成！建议执行一次软重启使全部特性生效。"

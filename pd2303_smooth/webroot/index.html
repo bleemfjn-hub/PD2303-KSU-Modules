@@ -284,7 +284,7 @@ body {
       <div>
         <div class="title">X Fold3 流畅与影像优化</div>
         <div class="sub">
-          <span id="subMeta">PD2303 · SM8550 · v1.1.2</span>
+          <span id="subMeta">PD2303 · SM8550 · v1.1.3</span>
           <span id="demoChip" class="demo-chip">PC 演示模式</span>
         </div>
       </div>
@@ -489,7 +489,7 @@ const mockState = {
   DPID: "0", DGPID: "0", DGROWS: "0",
   OPT_MQ: "1", OPT_SC: "1", OPT_MI: "1", OPT_TS: "0", OPT_DG: "0",
   logs: [
-    "[23:15:08] [smooth_ctl] PD2303 v1.1.2 启动校验通过 (SM8550 / 16G)",
+    "[23:15:08] [smooth_ctl] PD2303 v1.1.3 启动校验通过 (SM8550 / 16G)",
     "[23:15:09] [smooth_ctl] memqos_wait_time: 2000ms -> 100ms (已生效)",
     "[23:15:10] [smooth_ctl] WALT down=70 75 / up=82 88 · top-app uclamp.min=10%",
     "[23:15:10] [smooth_ctl] SF(PID 1342) -> top-app · CameraHAL(PID 1688) -> camera-daemon"
@@ -621,7 +621,7 @@ function renderStatus(d) {
   const conflict = d.CONFLICT && d.CONFLICT !== "none" ? d.CONFLICT : "";
   const soft = d.SOFT === "1";
 
-  $("subMeta").textContent = "PD2303 · SM8550 · " + ram + " · v1.1.2";
+  $("subMeta").textContent = "PD2303 · SM8550 · " + ram + " · v1.1.3";
 
   const cb = $("conflictBanner");
   if (conflict) {

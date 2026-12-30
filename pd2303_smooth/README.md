@@ -1,6 +1,5 @@
 # pd2303_smooth — vivo X Fold3 (PD2303 / SM8550) 专属流畅与影像优化模块
 
-> **作者**：bleem（酷安 @skyfjn） ｜ **License**：GPL-3.0-only ｜ [返回总仓库 README](../README.md)  
 > **版本**：`v1.1.2`（甜点封版） ｜ **适配平台**：vivo X Fold3 (`V2303A` / `PD2303` / Snapdragon 8 Gen 2 SM8550 / Kernel 5.15)  
 > **权限兼容**：完整支持 **未解锁 BL + KernelSU 临时 Root**（纯运行时节点调优，零只读分区改动，免重启实时生效与还原）
 

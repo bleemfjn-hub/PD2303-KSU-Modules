@@ -1,6 +1,6 @@
 id=pd2303_charge
-name=X Fold3 双态智能充电 (PD2303)
-version=v1.1.0
-versionCode=110
+name=X Fold3 双态智能充电 (PD2303 / 通用自适应)
+version=v1.2.1
+versionCode=121
 author=bleem (酷安 @skyfjn)
-description=[就绪] 亮屏防卡/熄屏80W | 双电芯健康度对比 | 历史充电功率图/效率与智能总结 | 点「打开」进入WebUI
+description=[就绪] PD2303双态控温+通用自适应 | 三轨电池健康度对比 | 功率曲线/ETA/瓶颈诊断 | 点「打开」进入WebUI
